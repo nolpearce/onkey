@@ -23,7 +23,7 @@ This builds `Onkey.app`, installs it in `/Applications` and launches it. Click t
 - **Moves**: how many Onkeys, where he roams, how often he walks to your mouse, walking speed, floppy arms that dangle and swing when you carry him
 - **Sound**: on/off, how often, volume, play now. His mouth opens while he makes the sound
 - **Look**: size, see-through, in front of windows or on the desktop, staying over full-screen apps, eyes that watch your cursor, blinking, sketchy arms whose lines wiggle like a drawing
-- **Smooth**: frame rate (15, 30 or 60 a second) and drawing quality (low, medium or high), for slower computers or a smoother Onkey
+- **Performance**: frame rate (15, 30 or 60 a second) and drawing quality (low, medium or high), for slower computers or a smoother Onkey
 - **Updates**: finds a newer release here on GitHub, then downloads it and restarts Onkey with your settings kept. He also checks on his own every few hours (you can turn that off). Open at login
 
 Dancing bops every Onkey (squashes him down 15%) on the beat of whatever's playing. Right-click the head for a short menu.

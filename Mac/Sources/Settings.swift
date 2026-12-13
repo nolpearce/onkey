@@ -19,7 +19,7 @@ struct Prefs {
     var soundOn = true, soundGap = 90.0, volume = 1.0
     var size: CGFloat = 1, watchCursor = true, blink = true, dance = false
     var floppyArms = true, sketchy = true
-    // Frames a second, and "high", "medium" or "low" drawing (see the Smooth tab).
+    // Frames a second, and "high", "medium" or "low" drawing (see the Performance tab).
     var fps = 30.0, quality = "high"
 
     init() {}
