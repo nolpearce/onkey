@@ -14,7 +14,7 @@ namespace OnkeyDesktopPet
     // and every change takes effect straight away. It closes when you click anywhere else.
     internal sealed class SettingsPanel : Form
     {
-        public const float PageWidth = 380, PageHeight = 616;
+        public const float PageWidth = 380, PageHeight = 666;
         // The card the settings sit on, and the columns inside it.
         public const float CardLeft = 12, CardTop = 124, CardRight = PageWidth - 12, CardBottom = PageHeight - 12;
         public const float LabelLeft = 30, ControlRight = CardRight - 18;
@@ -231,6 +231,10 @@ namespace OnkeyDesktopPet
             });
             Inline(moves, "Lively moves", Switch("lively"), delegate { return "he hauls himself along and climbs"; });
             Inline(moves, "Floppy arms", Switch("floppyArms"), delegate { return "they dangle when you carry him"; });
+            Inline(moves, "Stand on the taskbar", Switch("aboveTaskbar"), delegate
+            {
+                return app.Settings.Bool("aboveTaskbar") ? "only while it's showing" : "he walks over it instead";
+            });
             Full(moves, new SketchButton("Bring Onkey to this screen", delegate { app.BringHere(); }));
 
             Page sound = AddPage("Sound");
