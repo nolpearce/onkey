@@ -84,7 +84,7 @@ namespace OnkeyDesktopPet
             RenderFrames();
 
             // The first Onkey comes back where he was last time.
-            Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Rectangle area = AreaAt(Cursor.Position);
             Point origin = new Point(area.Right - CanvasPixelsWide - 60, area.Bottom - CanvasPixelsHigh - 40);
             if (Settings.Has("savedX"))
             {
@@ -93,7 +93,7 @@ namespace OnkeyDesktopPet
                 {
                     Rectangle near = screen.WorkingArea;
                     near.Inflate(200, 200);
-                    if (near.Contains(saved)) { area = screen.WorkingArea; origin = saved; break; }
+                    if (near.Contains(saved)) { area = ScreenArea.For(screen, Settings.Bool("aboveTaskbar")); origin = saved; break; }
                 }
             }
             AddPet(origin, area);
@@ -166,7 +166,7 @@ namespace OnkeyDesktopPet
             }
             while (pets.Count < wanted)
             {
-                Rectangle area = pets.Count > 0 ? pets[0].Area : Screen.FromPoint(Cursor.Position).WorkingArea;
+                Rectangle area = pets.Count > 0 ? pets[0].Area : AreaAt(Cursor.Position);
                 Point origin = new Point(area.Left + Random.Next(Math.Max(1, area.Width - CanvasPixelsWide)),
                                          area.Top + Random.Next(Math.Max(1, area.Height - CanvasPixelsHigh)));
                 AddPet(origin, area);
@@ -305,6 +305,9 @@ namespace OnkeyDesktopPet
                 case "opacity": case "layer": case "draggable": case "overFullScreen":
                     foreach (PetForm pet in pets) pet.ApplyAppearance();
                     break;
+                case "aboveTaskbar":
+                    foreach (PetForm pet in pets) pet.RefreshArea();
+                    break;
                 case "zone": case "chase":
                     foreach (PetForm pet in pets) { pet.RestFor(0); pet.PickTarget(); }
                     break;
@@ -354,6 +357,8 @@ namespace OnkeyDesktopPet
             // in his layer now and then is enough to undo that (but not over the open tray menu).
             bool restack = ++tickCount % 15 == 0 && !tray.ContextMenuStrip.Visible && panel == null;
             bool desktop = Settings.Get("layer") == "desktop";
+            // About once a second, check whether the taskbar has hidden, shown or moved.
+            bool refreshArea = tickCount % 30 == 0;
             foreach (PetForm pet in pets.ToArray())
             {
                 // One Onkey going wrong mustn't stop the others.
@@ -365,6 +370,7 @@ namespace OnkeyDesktopPet
                     pet.Squash = squash;
                     pet.Present();
                     if (restack) { if (desktop) pet.SendToBottom(); else pet.BringToTop(); }
+                    if (refreshArea && !pet.Dragging) pet.RefreshArea();
                 }
                 catch (Exception ex) { Log.Error("Moving an Onkey", ex); }
             }
@@ -426,6 +432,12 @@ namespace OnkeyDesktopPet
             catch (Exception ex) { Log.Error("Following a screen change", ex); }
         }
 
+        // Where Onkeys can walk on the screen under this point.
+        public Rectangle AreaAt(Point point)
+        {
+            return ScreenArea.At(point, Settings.Bool("aboveTaskbar"));
+        }
+
         public void SavePosition()
         {
             if (pets.Count == 0) return;
@@ -482,7 +494,7 @@ namespace OnkeyDesktopPet
         // Gathers every Onkey onto the screen under the mouse, loosely around the middle.
         public void BringHere()
         {
-            Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Rectangle area = AreaAt(Cursor.Position);
             for (int i = 0; i < pets.Count; i++)
             {
                 double spread = i == 0 ? 0 : Math.Min(area.Width, area.Height) * 0.25;
