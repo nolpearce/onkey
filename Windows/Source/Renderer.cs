@@ -318,6 +318,18 @@ namespace OnkeyDesktopPet
             g.ScaleTransform(SpriteScale, SpriteScale);
         }
 
+        // Canvas (pixels at scale s) transform tipping his body by lean radians and stretching it
+        // about ArmRig.Pivot, with the head's bounce.
+        public static void Lean(Graphics g, float s, float bounce, double lean, double stretch)
+        {
+            if (lean == 0 && stretch == 1) return;
+            PointF p = CanvasPoint(ArmRig.Pivot, bounce);
+            g.TranslateTransform(p.X * s, p.Y * s);
+            g.RotateTransform((float)(lean * 180 / Math.PI));
+            g.ScaleTransform((float)(2 - stretch), (float)stretch);
+            g.TranslateTransform(-p.X * s, -p.Y * s);
+        }
+
         public static PointF CanvasPoint(PointF sprite, float bounce)
         {
             return new PointF((CanvasWidth - PetWidth) / 2f + sprite.X * SpriteScale, 26f - bounce + sprite.Y * SpriteScale);

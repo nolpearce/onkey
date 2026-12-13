@@ -172,7 +172,7 @@ namespace OnkeyDesktopPet
         {
             // Where the canvas's top-left is in "world" sprite pixels, so carrying him swings his arms.
             double k = PixelScale * OnkeyRenderer.SpriteScale;
-            if (rig.Update(dt, Math.Round(px) / k, Math.Round(py) / k, dragging, app.Settings.Bool("floppyArms"), app.Settings.Bool("sketchy")))
+            if (rig.Update(dt, Math.Round(px) / k, Math.Round(py) / k, dragging, app.Settings.Bool("floppyArms"), app.Settings.Bool("sketchy"), app.Settings.Bool("lively")))
                 armsChanged = true;
             currentBounce = (float)rig.Bounce;
         }
@@ -253,12 +253,13 @@ namespace OnkeyDesktopPet
                 return;
             }
             double speed = app.Settings.Number("speed") * PixelScale;
+            speed *= rig.Pace(dt, distance, speed);
             double step = Math.Min(distance, speed * dt);
             px += step * dx / distance;
             py += step * dy / distance;
             // His hands step as far as he goes, so he never looks like he's skating.
             double k = PixelScale * OnkeyRenderer.SpriteScale;
-            rig.Walked(step * dx / distance / k, step / k);
+            rig.Walked(step * dx / distance / k, step * dy / distance / k, step / k);
         }
 
         // Eyes, eyelids and mouth
@@ -368,6 +369,8 @@ namespace OnkeyDesktopPet
                 OnkeyRenderer.ToSprite(g, PixelScale, 0);
                 app.Renderer.DrawArms(g, PixelScale, rig.Shapes(app.Settings.Bool("sketchy")), rig.Poses);
                 g.Restore(unlifted);
+                // His body (and face) lean and stretch as he goes.
+                OnkeyRenderer.Lean(g, PixelScale, currentBounce, rig.Lean, rig.Stretch);
                 g.DrawImage(current, new RectangleF(0, -(float)Math.Round(currentBounce * PixelScale), current.Width, current.Height));
                 OnkeyRenderer.ToSprite(g, PixelScale, currentBounce);
                 if (app.Watching)

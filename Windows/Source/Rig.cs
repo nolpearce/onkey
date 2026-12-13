@@ -291,15 +291,28 @@ namespace OnkeyDesktopPet
         public ArmPose Pose(double ox, double oy) { return new ArmPose(wx - ox, wy - oy, Math.Atan2(ty - wy, tx - wx)); }
     }
 
-    // One Onkey's arms: walking hand over hand, dangling when picked up, and easing between.
+    // One Onkey's arms: walking hand over hand, climbing, dangling when picked up, and easing
+    // between. His body follows them: it leans into where he's heading, sways toward the hand
+    // that's pulling while he climbs, and swings a little when he's carried.
     public sealed class ArmRig
     {
         // Walking: each hand is planted for this much of a stride, then lifts and reaches forward.
         private const double Stance = 0.55, Travel = 150, Lift = 55;
+        // Climbing: each hand grabs up beside his face, hauls him up a longer stride, and swings out
+        // to his side to reach up again. ClimbX is how far out from his middle the hands go.
+        private const double ClimbTravel = 280, ClimbOut = 60, ClimbHigh = 540, ClimbLow = 820, ClimbX = 540;
         // How far his head bobs at most (canvas points), twice a stride.
         private const double Bob = 2.2;
+        // Where his body turns about when he leans: the bottom of his middle (sprite pixels).
+        public static readonly PointF Pivot = new PointF(887, 860);
 
-        private double phase, direction = -1, across = 1;
+        private double phase, direction = -1;
+        private double moveX = -1, moveY, wantX = -1, wantY;   // Which way he's heading (y-down), eased, and this tick.
+        private double stride = Travel;   // How far a planted hand slides in one stride.
+        private double climb;             // 0 walking ... 1 climbing straight up or down.
+        private double pace;              // Getting going from a standstill, 0 ... 1.
+        private double leanSpeed, lastX = double.NaN;
+        private bool lively = true;
         private double walkMix;
         private bool walkingNow;
         private Dangle[] dangles;
@@ -308,29 +321,57 @@ namespace OnkeyDesktopPet
         private double boilClock;
         public double Seed;
         public readonly ArmPose[] Poses = { ArmPose.Rest(ArmSpec.Left), ArmPose.Rest(ArmSpec.Right) };
-        public double Bounce;   // Canvas points his head is lifted by.
-        public bool Moving;     // Whether the arms are animating at all.
+        public double Bounce;        // Canvas points his head is lifted by.
+        public double Lean;          // Radians his body is tipped about Pivot, clockwise on screen.
+        public double Stretch = 1;   // How tall his body is drawn (1 as drawn); it narrows to match.
+        public bool Moving;          // Whether the arms are animating at all.
 
-        // He walked this far this tick (sprite pixels; dx across the screen, + is right).
-        public void Walked(double dx, double distance)
+        // How fast he goes this tick, as a share of his walking speed: he sets off gently, slows as
+        // he arrives, surges each time a hand hauls him along, and climbs up slower than he walks.
+        // remaining and speed: how far he has left and his full speed (the same units, per second).
+        public double Pace(double dt, double remaining, double speed)
+        {
+            if (!lively) return 1;
+            pace = Math.Min(1, pace + dt * 1.6);
+            double start = pace * pace * (3 - 2 * pace);
+            double arrive = Math.Sqrt(Math.Min(1, remaining / Math.Max(1e-6, speed * 0.7)));
+            double surge = 1 + (0.3 + 0.25 * climb) * Math.Cos(4 * Math.PI * (phase - 0.275));
+            double uphill = 1 - 0.3 * climb * Math.Max(0, -moveY);
+            return Math.Max(0.12, start * arrive) * surge * uphill;
+        }
+
+        // He walked this far this tick (sprite pixels, y-down: dx + is right, dy + is down).
+        public void Walked(double dx, double dy, double distance)
         {
             if (distance <= 0) return;
             walkingNow = true;
             if (Math.Abs(dx) > distance * 0.2) direction = dx > 0 ? 1 : -1;
+            if (lively) { wantX = dx / distance; wantY = dy / distance; }
+            else { wantX = direction * Math.Min(1, Math.Abs(dx) / distance); wantY = 0; }
             // A planted hand slides back exactly as far as he moves, so it never skates.
-            phase = (phase + distance * Stance / Travel) % 1;
-            across = Math.Min(1, Math.Abs(dx) / distance);
+            phase = (phase + distance * Stance / stride) % 1;
         }
 
         // ox, oy: where the canvas's top-left is, in world sprite pixels (y-down).
-        // Returns whether anything about the arms changed.
-        public bool Update(double dt, double ox, double oy, bool carried, bool floppy, bool sketchy)
+        // lively: climbing, leaning and surging (off: the plain walk he had before).
+        // Returns whether anything about the arms or body changed.
+        public bool Update(double dt, double ox, double oy, bool carried, bool floppy, bool sketchy, bool lively)
         {
             ArmPose before0 = Poses[0], before1 = Poses[1];
-            double beforeBounce = Bounce, beforeSeed = Seed;
+            double beforeBounce = Bounce, beforeSeed = Seed, beforeLean = Lean, beforeStretch = Stretch;
+            this.lively = lively;
             walkMix += ((walkingNow ? 1 : 0) - walkMix) * Math.Min(1, dt * 8);
             if (!walkingNow && walkMix < 0.002) walkMix = 0;
+            if (!walkingNow) pace = 0;
             walkingNow = false;
+
+            // Turning to a new heading takes a moment, so his hands swing round rather than jump.
+            double turn = Math.Min(1, dt * 6);
+            moveX += (wantX - moveX) * turn; moveY += (wantY - moveY) * turn;
+            double m = Math.Sqrt(moveX * moveX + moveY * moveY);
+            if (lively && m > 0.01) { moveX /= m; moveY /= m; }
+            climb = lively ? Smooth(0.3, 0.85, Math.Abs(moveY)) : 0;
+            stride = Travel + (ClimbTravel - Travel) * climb;
 
             ArmPose[] target = new ArmPose[2];
             for (int i = 0; i < 2; i++)
@@ -340,6 +381,24 @@ namespace OnkeyDesktopPet
                 if (walkMix > 0) target[i] = target[i].Mix(Gait(spec), walkMix);
             }
             Bounce = Bob * Math.Abs(Math.Sin(2 * Math.PI * phase)) * walkMix;
+
+            // His body follows: leaning into his heading (more as each hand hauls), swaying toward
+            // the hand pulling him up, or swinging after the mouse when he's carried. A spring
+            // gets it there, so it overshoots a touch when he stops.
+            double want = 0;
+            if (lively)
+            {
+                double haul = Math.Cos(4 * Math.PI * (phase - 0.275));
+                want = walkMix * ((1 - climb) * moveX * (0.07 + 0.03 * haul) - climb * 0.07 * Math.Sin(2 * Math.PI * phase));
+                if (carried && !double.IsNaN(lastX) && dt > 0) want = Math.Max(-0.2, Math.Min(0.2, (ox - lastX) / dt * 0.00003));
+                Stretch = 1 + 0.035 * climb * walkMix * haul;
+            }
+            else Stretch = 1;
+            lastX = ox;
+            double h = Math.Min(dt, 0.05);
+            leanSpeed += ((want - Lean) * 80 - leanSpeed * 11) * h;
+            Lean += leanSpeed * h;
+            if (want == 0 && Math.Abs(Lean) < 1e-4 && Math.Abs(leanSpeed) < 1e-3) Lean = leanSpeed = 0;
 
             bool hang = carried && floppy;
             if (hang && !dangling)
@@ -369,12 +428,28 @@ namespace OnkeyDesktopPet
                 boilClock += dt;
                 if (boilClock >= 0.125) { boilClock = 0; Seed = (Seed + 2.39) % 100; }
             }
-            return !before0.Same(Poses[0]) || !before1.Same(Poses[1]) || beforeBounce != Bounce || beforeSeed != Seed;
+            return !before0.Same(Poses[0]) || !before1.Same(Poses[1]) || beforeBounce != Bounce || beforeSeed != Seed
+                || beforeLean != Lean || beforeStretch != Stretch;
+        }
+
+        private static double Smooth(double from, double to, double x)
+        {
+            double t = Math.Max(0, Math.Min(1, (x - from) / (to - from)));
+            return t * t * (3 - 2 * t);
+        }
+
+        // Where a point of his body is drawn once he leans and stretches (sprite pixels, before bouncing).
+        public PointF Body(PointF q)
+        {
+            double dx = (q.X - Pivot.X) * (2 - Stretch), dy = (q.Y - Pivot.Y) * Stretch;
+            double c = Math.Cos(Lean), s = Math.Sin(Lean);
+            return new PointF((float)(Pivot.X + dx * c - dy * s), (float)(Pivot.Y + dx * s + dy * c));
         }
 
         public PointF Shoulder(ArmSpec spec)
         {
-            return new PointF(spec.Root.X, (float)(spec.Root.Y - Bounce / OnkeyRenderer.SpriteScale));
+            PointF r = Body(spec.Root);
+            return new PointF(r.X, (float)(r.Y - Bounce / OnkeyRenderer.SpriteScale));
         }
 
         public ArmShape[] Shapes(bool sketchy)
@@ -388,21 +463,36 @@ namespace OnkeyDesktopPet
             return shapes;
         }
 
-        // Where a hand is in its stride, walking in `direction`.
+        // Where a hand is in its stride, heading (moveX, moveY). Planted, it slides straight back
+        // along his heading; then it lifts (walking) or swings out to his side (climbing) and
+        // reaches forward again.
         private ArmPose Gait(ArmSpec spec)
         {
             double p = (phase + (spec.Out < 0 ? 0 : 0.5)) % 1;
-            double travel = Travel * across;
-            // The hand on the side he's heading reaches out further; the other one tucks in.
-            double front = travel * (spec.Out == direction ? 2.0 / 3 : 1.0 / 3);
-            double fx = spec.Wrist.X + direction * front, bx = spec.Wrist.X - direction * (travel - front);
-            if (p < Stance) return new ArmPose(fx + (bx - fx) * p / Stance, spec.Wrist.Y, spec.RestAngle);
-            double u = (p - Stance) / (1 - Stance);
-            double ease = u * u * (3 - 2 * u);
-            // The hand peels up off the ground and reaches forward, fingers first.
-            double tilt = 0.56 * Math.Pow(Math.Sin(Math.PI * u), 0.8);
-            return new ArmPose(bx + (fx - bx) * ease, spec.Wrist.Y - Lift * Math.Sin(Math.PI * u),
-                               spec.RestAngle + (spec.Out < 0 ? tilt : -tilt));
+            double c = climb;
+            // The middle of where this hand plants: out to his side walking, up beside his face climbing.
+            double cx = spec.Wrist.X + spec.Out * stride * Math.Abs(moveX) / 6, cy = spec.Wrist.Y;
+            cx += (Pivot.X + spec.Out * ClimbX - cx) * c;
+            cy += ((ClimbHigh + ClimbLow) / 2 - cy) * c;
+            double fx = cx + moveX * stride / 2, fy = cy + moveY * stride / 2;
+            double bx = cx - moveX * stride / 2, by = cy - moveY * stride / 2;
+            double x, y, tilt = 0;
+            if (p < Stance) { double t = p / Stance; x = fx + (bx - fx) * t; y = fy + (by - fy) * t; }
+            else
+            {
+                double u = (p - Stance) / (1 - Stance);
+                double ease = u * u * (3 - 2 * u), arc = Math.Sin(Math.PI * u);
+                x = bx + (fx - bx) * ease + spec.Out * ClimbOut * arc * c;
+                y = by + (fy - by) * ease - Lift * arc * (1 - c);
+                // The hand peels up off the ground and reaches forward, fingers first.
+                tilt = 0.56 * Math.Pow(arc, 0.8);
+            }
+            ArmPose walking = new ArmPose(x, y, spec.RestAngle + (spec.Out < 0 ? tilt : -tilt));
+            if (c <= 0) return walking;
+            // Climbing, his fingers point further up the higher his hand is.
+            double up = Math.Max(0, Math.Min(1, (ClimbLow - y) / (ClimbLow - ClimbHigh)));
+            double reach = 0.35 + 0.85 * up;
+            return walking.Mix(new ArmPose(x, y, spec.Out < 0 ? Math.PI + reach : -reach), c);
         }
     }
 }

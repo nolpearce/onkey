@@ -47,7 +47,7 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
             Key.zone: "anywhere", Key.chase: 5, Key.speed: 42.0,
             Key.soundOn: true, Key.soundGap: 90.0, Key.volume: 1.0,
             Key.size: 1.0, Key.opacity: 1.0, Key.layer: "above", Key.overFullScreen: true, Key.draggable: false, Key.watchCursor: true, Key.blink: true,
-            Key.count: 1, Key.dance: false, Key.checkUpdates: true, Key.floppyArms: true, Key.sketchy: true,
+            Key.count: 1, Key.dance: false, Key.checkUpdates: true, Key.floppyArms: true, Key.sketchy: true, Key.lively: true,
         ])
         prefs = Prefs(defaults)
         let folder = Self.assetFolder()
