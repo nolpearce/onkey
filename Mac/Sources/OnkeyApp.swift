@@ -48,6 +48,7 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
             Key.soundOn: true, Key.soundGap: 90.0, Key.volume: 1.0,
             Key.size: 1.0, Key.opacity: 1.0, Key.layer: "above", Key.overFullScreen: true, Key.draggable: false, Key.watchCursor: true, Key.blink: true,
             Key.count: 1, Key.dance: false, Key.checkUpdates: true, Key.floppyArms: true, Key.sketchy: true,
+            Key.fps: 30, Key.quality: "high",
         ])
         prefs = Prefs(defaults)
         let folder = Self.assetFolder()
@@ -83,12 +84,18 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
                                                object: nil, queue: .main) { [weak self] _ in self?.screensChanged() }
 
         lastTick = ProcessInfo.processInfo.systemUptime
-        let t = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in self?.tick() }
-        t.tolerance = 1.0 / 120   // Lets macOS line the ticks up with other work to save power.
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        startTimer()
         Log.info("Onkey is up: \(pets.count) on screen, \(NSScreen.screens.count) screen(s)")
         if CrashReport.pending { Log.info("A crash report is waiting to be sent") }
+    }
+
+    // Ticks at the "fps" setting.
+    private func startTimer() {
+        timer?.invalidate()
+        let t = Timer(timeInterval: 1.0 / prefs.fps, repeats: true) { [weak self] _ in self?.tick() }
+        t.tolerance = 0.25 / prefs.fps   // Lets macOS line the ticks up with other work to save power.
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -251,8 +258,10 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
         case Key.size:
             renderFrames()
             pets.forEach { $0.resize(from: oldWindowSize) }
-        case Key.sketchy:
+        case Key.sketchy, Key.quality:
             pets.forEach { $0.framesChanged() }
+        case Key.fps:
+            startTimer()
         case Key.watchCursor:
             renderFrames()
             pets.forEach { $0.framesChanged(); $0.updateFace(dt: 1) }

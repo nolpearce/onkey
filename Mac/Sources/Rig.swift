@@ -61,6 +61,8 @@ struct ArmShape {
 enum ArmGeometry {
     static let ink = 5.0       // Outline width in the drawing.
     static let samples = 40
+    // Points along each arm: fewer draw faster but look a touch less smooth ("quality").
+    static func samplesFor(_ quality: String) -> Int { quality == "low" ? 14 : quality == "medium" ? 24 : samples }
 
     // The arch a too-long arm makes: flat where it leaves the body, rounder toward the hand.
     private static func bump(_ t: Double) -> Double {
@@ -76,7 +78,7 @@ enum ArmGeometry {
 
     // The middle of the arm from root to wrist. It leaves the body level and arrives along the
     // hand. Short of room, it arches like an elbow; with too much, it stretches thinner.
-    static func centerline(_ spec: ArmSpec, root r: CGPoint, pose: ArmPose) -> (points: [CGPoint], thin: Double) {
+    static func centerline(_ spec: ArmSpec, root r: CGPoint, pose: ArmPose, samples: Int = ArmGeometry.samples) -> (points: [CGPoint], thin: Double) {
         let w = pose.wrist
         let hx = cos(pose.angle), hy = sin(pose.angle)
         let chord = max(1e-6, hypot(Double(w.x - r.x), Double(w.y - r.y)))
@@ -110,8 +112,8 @@ enum ArmGeometry {
 
     // Outlines the arm. boil (sprite pixels) makes the lines wander a little, differently for
     // each seed, like a drawing redrawn every few frames.
-    static func shape(_ spec: ArmSpec, root: CGPoint, pose: ArmPose, seed: Double, boil: Double) -> ArmShape {
-        let (p, thin) = centerline(spec, root: root, pose: pose)
+    static func shape(_ spec: ArmSpec, root: CGPoint, pose: ArmPose, seed: Double, boil: Double, samples: Int = ArmGeometry.samples) -> ArmShape {
+        let (p, thin) = centerline(spec, root: root, pose: pose, samples: samples)
         let n = p.count
         var s = [0.0]
         for i in 1..<n { s.append(s[i - 1] + hypot(Double(p[i].x - p[i - 1].x), Double(p[i].y - p[i - 1].y))) }
@@ -319,9 +321,10 @@ final class ArmRig {
         CGPoint(x: spec.root.x, y: spec.root.y - CGFloat(bounce / OnkeyRenderer.spriteScale))
     }
 
-    func shapes(sketchy: Bool) -> [ArmShape] {
+    func shapes(sketchy: Bool, samples: Int = ArmGeometry.samples) -> [ArmShape] {
         ArmSpec.both.enumerated().map { i, spec in
-            ArmGeometry.shape(spec, root: shoulder(spec), pose: poses[i], seed: seed, boil: sketchy && moving ? 1.2 : 0)
+            ArmGeometry.shape(spec, root: shoulder(spec), pose: poses[i], seed: seed, boil: sketchy && moving ? 1.2 : 0,
+                              samples: samples)
         }
     }
 

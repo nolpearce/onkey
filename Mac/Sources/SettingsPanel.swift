@@ -322,8 +322,8 @@ struct SketchBox: View {
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     private var tab: Int { model.tab }
-    private let tabs = ["Moves", "Sound", "Look", "Updates"]
-    static let updatesTab = 3
+    private let tabs = ["Moves", "Sound", "Look", "Smooth", "Updates"]
+    static let updatesTab = 4
     private static let cardTop: CGFloat = 124, footerHeight: CGFloat = 50
 
     var body: some View {
@@ -390,8 +390,8 @@ struct SettingsView: View {
 
     private func tabButton(_ i: Int) -> some View {
         let selected = i == tab
-        let width: CGFloat = 78, height: CGFloat = selected ? 36 : 31
-        let x = 12 + 10 + CGFloat(i) * (width + 6)
+        let width: CGFloat = 62, height: CGFloat = selected ? 36 : 31
+        let x = 12 + 10 + CGFloat(i) * (width + 5)
         return ZStack {
             Canvas { ctx, size in
                 let path = Sketch.tab(CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 0), seed: Int(x) * 7 + (selected ? 1 : 0))
@@ -445,6 +445,7 @@ struct SettingsView: View {
         case 0: MovesPage(model: model)
         case 1: SoundPage(model: model)
         case 2: LookPage(model: model)
+        case 3: SmoothPage(model: model)
         default: UpdatesPage(model: model)
         }
     }
@@ -625,6 +626,28 @@ struct LookPage: View {
             InlineRow(label: "Watch my cursor", caption: "his eyes follow the mouse") { LeafSwitch(isOn: model.binding(Key.watchCursor), label: "Watch my cursor") }
             InlineRow(label: "Blink", caption: "now and then") { LeafSwitch(isOn: model.binding(Key.blink), label: "Blink") }
             InlineRow(label: "Sketchy arms", caption: "lines wiggle like a drawing") { LeafSwitch(isOn: model.binding(Key.sketchy), label: "Sketchy arms") }
+        }
+    }
+}
+
+// How hard he works your Mac: fewer frames and simpler drawing for slower machines.
+struct SmoothPage: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        let fps = Int(model.number(Key.fps).rounded())
+        let quality = model.string(Key.quality)
+        VStack(alignment: .leading, spacing: 8) {
+            StackedRow(label: "Frame rate", caption: fps <= 20 ? "easy on your Mac" : fps <= 40 ? "normal" : "extra smooth") {
+                Chips(options: [("15 fps", "15"), ("30 fps", "30"), ("60 fps", "60")], selected: String(fps)) {
+                    model.set(Key.fps, Double($0) ?? 30)
+                }
+            }
+            StackedRow(label: "Quality", caption: quality == "low" ? "fastest, a bit jagged" : quality == "medium" ? "lighter, still smooth" : "the full drawing") {
+                Chips(options: [("Low", "low"), ("Medium", "medium"), ("High", "high")], selected: quality) {
+                    model.set(Key.quality, $0)
+                }
+            }
         }
     }
 }

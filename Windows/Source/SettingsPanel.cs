@@ -265,6 +265,20 @@ namespace OnkeyDesktopPet
             Inline(look, "Blink", Switch("blink"), delegate { return "now and then"; });
             Inline(look, "Sketchy arms", Switch("sketchy"), delegate { return "lines wiggle like a drawing"; });
 
+            // How hard he works your PC: fewer frames and simpler drawing for slower machines.
+            Page smooth = AddPage("Smooth");
+            Stacked(smooth, "Frame rate", Choices("fps", "15 fps", "15", "30 fps", "30", "60 fps", "60"), delegate
+            {
+                double v = app.Settings.Number("fps");
+                return v <= 20 ? "easy on your PC" : v <= 40 ? "normal" : "extra smooth";
+            });
+            Stacked(smooth, "Quality", Choices("quality", "Low", "low", "Medium", "medium", "High", "high"), delegate
+            {
+                string q = app.Settings.Get("quality");
+                return q == "low" ? "fastest, a bit jagged" : q == "medium" ? "lighter, still smooth" : "the full drawing";
+            });
+
+            UpdatesPage = pages.Count;
             Page updates = AddPage("Updates");
             Full(updates, new UpdateCard(updater, head));
             Inline(updates, "Check by himself", Switch("checkUpdates"), delegate { return "looks every few hours"; });
@@ -278,7 +292,7 @@ namespace OnkeyDesktopPet
         {
             Page page = new Page();
             page.Name = name;
-            float width = 78, gap = 6;
+            float width = 62, gap = 5;
             page.Tab = new RectangleF(CardLeft + 10 + pages.Count * (width + gap), CardTop - 32, width, 36);
             pages.Add(page);
             return page;
@@ -554,7 +568,7 @@ namespace OnkeyDesktopPet
             Invalidate();
         }
 
-        private const int UpdatesPage = 3;
+        private int UpdatesPage;   // Which tab is Updates, set when the tabs are made.
 
         // Opens the Updates tab, where the whole update happens.
         public void ShowUpdates() { SelectPage(UpdatesPage); }

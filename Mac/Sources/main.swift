@@ -81,7 +81,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--export"), i + 1 < CommandLine
         let view = PetView(frame: NSRect(x: 0, y: 0, width: OnkeyRenderer.canvas.width * 2, height: OnkeyRenderer.canvas.height * 2))
         view.show(body.image, scale: 1)
         view.setBodyLift(CGFloat(rig.bounce) * 2)
-        view.showArms(rig.shapes(sketchy: true), poses: rig.poses, hands: r.hands, map: OnkeyRenderer.spriteToView(size: 2),
+        view.showArms(rig.shapes(sketchy: true), poses: rig.poses, hands: r.hands, smooth: true, map: OnkeyRenderer.spriteToView(size: 2),
                       pointsPerPixel: k2, contentsScale: 1 / k2)
         let size = view.bounds.size
         let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,

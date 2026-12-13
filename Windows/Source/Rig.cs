@@ -75,7 +75,9 @@ namespace OnkeyDesktopPet
     public static class ArmGeometry
     {
         public const double InkWidth = 5;   // Outline width in the drawing.
-        private const int Samples = 40;
+        // Points along each arm: fewer draw faster but look a touch less smooth ("quality").
+        public const int Samples = 40;
+        public static int SamplesFor(string quality) { return quality == "low" ? 14 : quality == "medium" ? 24 : Samples; }
 
         // The arch a too-long arm makes: flat where it leaves the body, rounder toward the hand.
         private static double Bump(double t)
@@ -97,15 +99,20 @@ namespace OnkeyDesktopPet
         // hand. Short of room, it arches like an elbow; with too much, it stretches thinner.
         public static void Centerline(ArmSpec spec, double rx, double ry, ArmPose pose, out double[] xs, out double[] ys, out double thin)
         {
+            Centerline(spec, rx, ry, pose, Samples, out xs, out ys, out thin);
+        }
+
+        public static void Centerline(ArmSpec spec, double rx, double ry, ArmPose pose, int samples, out double[] xs, out double[] ys, out double thin)
+        {
             double wx = pose.X, wy = pose.Y;
             double hx = Math.Cos(pose.Angle), hy = Math.Sin(pose.Angle);
             double chord = Math.Max(1e-6, Hypot(wx - rx, wy - ry));
             double p1x = rx + spec.Out * chord * 0.4, p1y = ry;
             double p2x = wx - hx * chord * 0.3, p2y = wy - hy * chord * 0.3;
-            double[] bx = new double[Samples + 1], by = new double[Samples + 1];
-            for (int i = 0; i <= Samples; i++)
+            double[] bx = new double[samples + 1], by = new double[samples + 1];
+            for (int i = 0; i <= samples; i++)
             {
-                double t = (double)i / Samples, u = 1 - t;
+                double t = (double)i / samples, u = 1 - t;
                 double a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
                 bx[i] = a * rx + b * p1x + c * p2x + d * wx;
                 by[i] = a * ry + b * p1y + c * p2y + d * wy;
@@ -121,22 +128,22 @@ namespace OnkeyDesktopPet
                 return;
             }
             double lo = 0, hi = spec.Length;
-            xs = new double[Samples + 1]; ys = new double[Samples + 1];
+            xs = new double[samples + 1]; ys = new double[samples + 1];
             for (int n = 0; n < 16; n++)
             {
                 double mid = (lo + hi) / 2;
-                Arch(bx, by, nx, ny, mid, xs, ys);
+                Arch(bx, by, nx, ny, mid, xs, ys, samples);
                 if (Length(xs, ys) < spec.Length) lo = mid; else hi = mid;
             }
-            Arch(bx, by, nx, ny, lo, xs, ys);
+            Arch(bx, by, nx, ny, lo, xs, ys, samples);
             thin = 1;
         }
 
-        private static void Arch(double[] bx, double[] by, double nx, double ny, double amount, double[] xs, double[] ys)
+        private static void Arch(double[] bx, double[] by, double nx, double ny, double amount, double[] xs, double[] ys, int samples)
         {
             for (int i = 0; i < bx.Length; i++)
             {
-                double k = amount * Bump((double)i / Samples);
+                double k = amount * Bump((double)i / samples);
                 xs[i] = bx[i] + nx * k; ys[i] = by[i] + ny * k;
             }
         }
@@ -145,8 +152,13 @@ namespace OnkeyDesktopPet
         // each seed, like a drawing redrawn every few frames.
         public static ArmShape Shape(ArmSpec spec, double rx, double ry, ArmPose pose, double seed, double boil)
         {
+            return Shape(spec, rx, ry, pose, seed, boil, Samples);
+        }
+
+        public static ArmShape Shape(ArmSpec spec, double rx, double ry, ArmPose pose, double seed, double boil, int samples)
+        {
             double[] px, py; double thin;
-            Centerline(spec, rx, ry, pose, out px, out py, out thin);
+            Centerline(spec, rx, ry, pose, samples, out px, out py, out thin);
             int n = px.Length;
             double[] s = new double[n];
             for (int i = 1; i < n; i++) s[i] = s[i - 1] + Hypot(px[i] - px[i - 1], py[i] - py[i - 1]);
@@ -377,13 +389,15 @@ namespace OnkeyDesktopPet
             return new PointF(spec.Root.X, (float)(spec.Root.Y - Bounce / OnkeyRenderer.SpriteScale));
         }
 
-        public ArmShape[] Shapes(bool sketchy)
+        public ArmShape[] Shapes(bool sketchy) { return Shapes(sketchy, ArmGeometry.Samples); }
+
+        public ArmShape[] Shapes(bool sketchy, int samples)
         {
             ArmShape[] shapes = new ArmShape[2];
             for (int i = 0; i < 2; i++)
             {
                 PointF r = Shoulder(ArmSpec.Both[i]);
-                shapes[i] = ArmGeometry.Shape(ArmSpec.Both[i], r.X, r.Y, Poses[i], Seed, sketchy && Moving ? 1.2 : 0);
+                shapes[i] = ArmGeometry.Shape(ArmSpec.Both[i], r.X, r.Y, Poses[i], Seed, sketchy && Moving ? 1.2 : 0, samples);
             }
             return shapes;
         }
