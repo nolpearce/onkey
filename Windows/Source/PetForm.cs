@@ -142,16 +142,7 @@ namespace OnkeyDesktopPet
 
         private bool FullScreenAppInFront()
         {
-            IntPtr front = Native.GetForegroundWindow();
-            if (front == IntPtr.Zero || front == Handle) return false;
-            // The desktop itself covers the screen too.
-            System.Text.StringBuilder name = new System.Text.StringBuilder(32);
-            Native.GetClassName(front, name, name.Capacity);
-            if (name.ToString() == "Progman" || name.ToString() == "WorkerW") return false;
-            Native.Rect r;
-            if (!Native.GetWindowRect(front, out r)) return false;
-            Rectangle screen = Screen.FromHandle(Handle).Bounds;
-            return r.Left <= screen.Left && r.Top <= screen.Top && r.Right >= screen.Right && r.Bottom >= screen.Bottom;
+            return ScreenArea.FullScreenWindowOn(Screen.FromHandle(Handle).Bounds, Handle);
         }
 
         // After a size change: keep him centred where he was, at the new size.
@@ -190,7 +181,26 @@ namespace OnkeyDesktopPet
 
         public void ScreensChanged()
         {
-            Area = Screen.FromPoint(new Point((int)px + canvasWidth / 2, (int)py + canvasHeight / 2)).WorkingArea;
+            Area = app.AreaAt(Middle);
+            ClampToArea();
+            PickTarget();
+        }
+
+        private Point Middle { get { return new Point((int)px + canvasWidth / 2, (int)py + canvasHeight / 2); } }
+
+        // Follows the taskbar hiding, showing or moving. If he was standing on an edge (most
+        // often the bottom), he stays on that edge where it is now rather than floating.
+        public void RefreshArea()
+        {
+            Rectangle now = app.AreaAt(Middle);
+            if (now == Area) return;
+            double minX, maxX, minY, maxY;
+            Limits(out minX, out maxX, out minY, out maxY);
+            bool bottom = py >= maxY - 1, top = py <= minY + 1, left = px <= minX + 1, right = px >= maxX - 1;
+            Area = now;
+            Limits(out minX, out maxX, out minY, out maxY);
+            if (bottom) py = maxY; else if (top) py = minY;
+            if (right) px = maxX; else if (left) px = minX;
             ClampToArea();
             PickTarget();
         }
@@ -416,7 +426,7 @@ namespace OnkeyDesktopPet
             if (e.Button != MouseButtons.Left) return;
             if (!dragMoved) { app.Speak(this, true); return; }
             dragging = false;
-            Area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Area = app.AreaAt(Cursor.Position);
             RestFor(3);
             PickTarget();
             if (app.IsLead(this)) app.SavePosition();
