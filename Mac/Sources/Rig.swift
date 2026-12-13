@@ -74,13 +74,14 @@ enum ArmGeometry {
         return total
     }
 
-    // The middle of the arm from root to wrist. It leaves the body level and arrives along the
-    // hand. Short of room, it arches like an elbow; with too much, it stretches thinner.
-    static func centerline(_ spec: ArmSpec, root r: CGPoint, pose: ArmPose) -> (points: [CGPoint], thin: Double) {
+    // The middle of the arm from root to wrist. It leaves the body level (tipped with his body by
+    // lean) and arrives along the hand. Short of room, it arches like an elbow; with too much, it
+    // stretches thinner.
+    static func centerline(_ spec: ArmSpec, root r: CGPoint, pose: ArmPose, lean: Double = 0) -> (points: [CGPoint], thin: Double) {
         let w = pose.wrist
         let hx = cos(pose.angle), hy = sin(pose.angle)
         let chord = max(1e-6, hypot(Double(w.x - r.x), Double(w.y - r.y)))
-        let p1 = (x: Double(r.x) + spec.out * chord * 0.4, y: Double(r.y))
+        let p1 = (x: Double(r.x) + spec.out * chord * 0.4 * cos(lean), y: Double(r.y) + spec.out * chord * 0.4 * sin(lean))
         let p2 = (x: Double(w.x) - hx * chord * 0.3, y: Double(w.y) - hy * chord * 0.3)
         var base: [CGPoint] = []
         for i in 0...samples {
@@ -110,8 +111,8 @@ enum ArmGeometry {
 
     // Outlines the arm. boil (sprite pixels) makes the lines wander a little, differently for
     // each seed, like a drawing redrawn every few frames.
-    static func shape(_ spec: ArmSpec, root: CGPoint, pose: ArmPose, seed: Double, boil: Double) -> ArmShape {
-        let (p, thin) = centerline(spec, root: root, pose: pose)
+    static func shape(_ spec: ArmSpec, root: CGPoint, pose: ArmPose, lean: Double = 0, seed: Double, boil: Double) -> ArmShape {
+        let (p, thin) = centerline(spec, root: root, pose: pose, lean: lean)
         let n = p.count
         var s = [0.0]
         for i in 1..<n { s.append(s[i - 1] + hypot(Double(p[i].x - p[i - 1].x), Double(p[i].y - p[i - 1].y))) }
@@ -250,9 +251,10 @@ private struct Dangle {
 final class ArmRig {
     // Walking: each hand is planted for this much of a stride, then lifts and reaches forward.
     static let stance = 0.55, travel = 150.0, lift = 55.0
-    // Climbing: each hand grabs up beside his face, hauls him up a longer stride, and swings out
-    // to his side to reach up again. climbX is how far out from his middle the hands go.
-    static let climbTravel = 280.0, climbOut = 60.0, climbHigh = 540.0, climbLow = 820.0, climbX = 540.0
+    // Climbing: each hand grabs up beside his cheek, hauls him up a longer stride, and swings out
+    // to his side to reach up again. climbX is how far out from his middle the hands go: far
+    // enough that his arms stay nearly straight rather than folding into kinks.
+    static let climbTravel = 220.0, climbOut = 35.0, climbHigh = 600.0, climbLow = 820.0, climbX = 620.0
     // How far his head bobs at most (canvas points), twice a stride.
     static let bob = 2.2
     // Where his body turns about when he leans: the bottom of his middle (sprite pixels).
@@ -260,6 +262,8 @@ final class ArmRig {
 
     private var phase = 0.0, direction = -1.0
     private var moveX = -1.0, moveY = 0.0, wantX = -1.0, wantY = 0.0   // Which way he's heading (y-down), eased, and this tick.
+    private var heading = Double.pi     // moveX, moveY as an angle, turned smoothly (lively only).
+    private var dragSpeed = 0.0         // How fast he's being carried across (sprite pixels/s), smoothed.
     private var strideLength = ArmRig.travel  // How far a planted hand slides in one stride.
     private var climb = 0.0              // 0 walking ... 1 climbing straight up or down.
     private var setOff = 0.0             // Getting going from a standstill, 0 ... 1.
@@ -284,7 +288,7 @@ final class ArmRig {
         setOff = min(1, setOff + dt * 1.6)
         let start = setOff * setOff * (3 - 2 * setOff)
         let arrive = min(1, remaining / max(1e-6, speed * 0.7)).squareRoot()
-        let surge = 1 + (0.3 + 0.25 * climb) * cos(4 * .pi * (phase - 0.275))
+        let surge = 1 + (0.18 + 0.17 * climb) * cos(4 * .pi * (phase - 0.275))
         let uphill = 1 - 0.3 * climb * max(0, -moveY)
         return max(0.12, start * arrive) * surge * uphill
     }
@@ -312,10 +316,15 @@ final class ArmRig {
         walkingNow = false
 
         // Turning to a new heading takes a moment, so his hands swing round rather than jump.
-        let turn = min(1, dt * 6)
-        moveX += (wantX - moveX) * turn; moveY += (wantY - moveY) * turn
-        let m = (moveX * moveX + moveY * moveY).squareRoot()
-        if lively && m > 0.01 { moveX /= m; moveY /= m }
+        let turn = min(1, dt * 5)
+        if lively {
+            // Turned round the shortest way, so reversing never snaps his hands across.
+            heading += Self.wrap(atan2(wantY, wantX) - heading) * turn
+            moveX = cos(heading); moveY = sin(heading)
+        } else {
+            moveX += (wantX - moveX) * turn; moveY += (wantY - moveY) * turn
+            heading = atan2(moveY, moveX)
+        }
         climb = lively ? Self.smooth(0.3, 0.85, abs(moveY)) : 0
         strideLength = Self.travel + (Self.climbTravel - Self.travel) * climb
 
@@ -324,7 +333,9 @@ final class ArmRig {
         if walkMix > 0 {
             for (i, spec) in ArmSpec.both.enumerated() { target[i] = rest[i].mix(gait(spec), walkMix) }
         }
-        bounce = Self.bob * abs(sin(2 * .pi * phase)) * walkMix
+        // Smoothly, with no jolt at the bottom of each bob (lively), or with a little bump (as before).
+        let bob = sin(2 * .pi * phase)
+        bounce = Self.bob * (lively ? bob * bob : abs(bob)) * walkMix
 
         // His body follows: leaning into his heading (more as each hand hauls), swaying toward
         // the hand pulling him up, or swinging after the mouse when he's carried. A spring
@@ -332,9 +343,15 @@ final class ArmRig {
         var want = 0.0
         if lively {
             let haul = cos(4 * .pi * (phase - 0.275))
-            want = walkMix * ((1 - climb) * moveX * (0.07 + 0.03 * haul) - climb * 0.07 * sin(2 * .pi * phase))
-            if carried && !lastX.isNaN && dt > 0 { want = max(-0.2, min(0.2, (Double(origin.x) - lastX) / dt * 0.00003)) }
-            stretch = 1 + 0.035 * climb * walkMix * haul
+            want = walkMix * ((1 - climb) * moveX * (0.06 + 0.015 * haul) - climb * 0.07 * sin(2 * .pi * phase))
+            if carried {
+                // Mouse moves arrive unevenly, so his speed is smoothed before he swings to it.
+                if !lastX.isNaN && dt > 0 { dragSpeed += ((Double(origin.x) - lastX) / dt - dragSpeed) * min(1, dt * 8) }
+                want = max(-0.2, min(0.2, dragSpeed * 0.00003))
+            } else {
+                dragSpeed = 0
+            }
+            stretch = 1 + 0.025 * climb * walkMix * haul
         } else {
             stretch = 1
         }
@@ -363,7 +380,15 @@ final class ArmRig {
             let eased = dangling ? 0 : 1 + (k + 1) * pow(t - 1, 3) + k * pow(t - 1, 2)
             for i in target.indices { target[i] = d[i].pose(origin: origin).mix(target[i], eased) }
         }
-        poses = target
+        // A touch of follow-through: hands trail their mark by a few hundredths of a second, which
+        // rounds off any sudden change of course without letting a planted hand slide.
+        let follow = 1 - exp(-dt / 0.035)
+        for i in poses.indices {
+            let p = poses[i].mix(target[i], follow)
+            let close = abs(p.wrist.x - target[i].wrist.x) < 0.05 && abs(p.wrist.y - target[i].wrist.y) < 0.05
+                && abs(Self.wrap(p.angle - target[i].angle)) < 1e-4
+            poses[i] = close ? target[i] : p
+        }
         moving = walkMix > 0 || dangleMix > 0
         if moving && sketchy {
             // Redrawn eight times a second, like animation on paper.
@@ -371,6 +396,11 @@ final class ArmRig {
             if boilClock >= 0.125 { boilClock = 0; seed = (seed + 2.39).truncatingRemainder(dividingBy: 100) }
         }
         return before.0 != poses || before.1 != bounce || before.2 != seed || before.3 != lean || before.4 != stretch
+    }
+
+    private static func wrap(_ a: Double) -> Double {
+        let r = a.truncatingRemainder(dividingBy: 2 * .pi)
+        return r > .pi ? r - 2 * .pi : r < -.pi ? r + 2 * .pi : r
     }
 
     private static func smooth(_ from: Double, _ to: Double, _ x: Double) -> Double {
@@ -393,7 +423,7 @@ final class ArmRig {
 
     func shapes(sketchy: Bool) -> [ArmShape] {
         ArmSpec.both.enumerated().map { i, spec in
-            ArmGeometry.shape(spec, root: shoulder(spec), pose: poses[i], seed: seed, boil: sketchy && moving ? 1.2 : 0)
+            ArmGeometry.shape(spec, root: shoulder(spec), pose: poses[i], lean: lean, seed: seed, boil: sketchy && moving ? 1.2 : 0)
         }
     }
 
@@ -424,9 +454,10 @@ final class ArmRig {
         }
         let walking = ArmPose(wrist: CGPoint(x: x, y: y), angle: spec.restAngle + (spec.out < 0 ? tilt : -tilt))
         if c <= 0 { return walking }
-        // Climbing, his fingers point further up the higher his hand is.
-        let up = max(0, min(1, (Self.climbLow - y) / (Self.climbLow - Self.climbHigh)))
-        let reach = 0.35 + 0.85 * up
-        return walking.mix(ArmPose(wrist: CGPoint(x: x, y: y), angle: spec.out < 0 ? Double.pi + reach : -reach), c)
+        // Climbing, the hand carries on along the arm, bent up a little at the wrist to grip, so
+        // the arm runs into it smoothly.
+        let along = atan2(y - Double(spec.root.y), x - Double(spec.root.x))
+        let grip = 0.35 * max(0, min(1, (Self.climbLow - y) / (Self.climbLow - Self.climbHigh)))
+        return walking.mix(ArmPose(wrist: CGPoint(x: x, y: y), angle: along + (spec.out < 0 ? grip : -grip)), c)
     }
 }
