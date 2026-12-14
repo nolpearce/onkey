@@ -322,8 +322,27 @@ struct SketchBox: View {
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     private var tab: Int { model.tab }
-    private let tabs = ["Moves", "Sound", "Look", "Updates"]
-    static let updatesTab = 3
+    private let tabs = Self.tabNames
+    private static let tabNames = ["Moves", "Sound", "Look", "Performance", "Updates"]
+    private static let tabGap: CGFloat = 5
+    // Each tab is as wide as its name plus a little room, sharing out what's left of the
+    // card's width; if the names don't fit at all, the tab font shrinks until they do.
+    private static let tabLayout: (font: Font, widths: [CGFloat]) = {
+        let pad: CGFloat = 10, room = SettingsPanel.size.width - 24 - 20
+        var size: CGFloat = 13.5
+        while true {
+            let font = NSFont(name: "ChalkboardSE-Bold", size: size) ?? NSFont(name: "MarkerFelt-Wide", size: size)
+                ?? NSFont.boldSystemFont(ofSize: size)
+            let widths = tabNames.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 2 * pad }
+            let total = widths.reduce(0, +) + tabGap * CGFloat(tabNames.count - 1)
+            if total <= room || size <= 10 {
+                let extra = max(0, (room - total) / CGFloat(tabNames.count))
+                return (Jungle.hand(size, bold: true), widths.map { $0 + extra })
+            }
+            size -= 0.5
+        }
+    }()
+    static let updatesTab = 4
     private static let cardTop: CGFloat = 124, footerHeight: CGFloat = 50
 
     var body: some View {
@@ -390,8 +409,9 @@ struct SettingsView: View {
 
     private func tabButton(_ i: Int) -> some View {
         let selected = i == tab
-        let width: CGFloat = 78, height: CGFloat = selected ? 36 : 31
-        let x = 12 + 10 + CGFloat(i) * (width + 6)
+        let widths = Self.tabLayout.widths
+        let width = widths[i], height: CGFloat = selected ? 36 : 31
+        let x = 12 + 10 + widths[..<i].reduce(0, +) + CGFloat(i) * Self.tabGap
         return ZStack {
             Canvas { ctx, size in
                 let path = Sketch.tab(CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 0), seed: Int(x) * 7 + (selected ? 1 : 0))
@@ -410,7 +430,7 @@ struct SettingsView: View {
                     ctx.fill(Path(CGRect(x: 3, y: size.height - 4, width: size.width - 6, height: 8)), with: .color(Jungle.paper))
                 }
             }
-            Text(tabs[i]).font(Jungle.tab).foregroundColor(selected ? Jungle.ink : Jungle.paper)
+            Text(tabs[i]).font(Self.tabLayout.font).foregroundColor(selected ? Jungle.ink : Jungle.paper)
                 .offset(y: selected ? -2 : 0)
             if i == Self.updatesTab && model.app.updater.available != nil {
                 // A banana on the Updates tab while there's a new Onkey to get.
@@ -445,6 +465,7 @@ struct SettingsView: View {
         case 0: MovesPage(model: model)
         case 1: SoundPage(model: model)
         case 2: LookPage(model: model)
+        case 3: PerformancePage(model: model)
         default: UpdatesPage(model: model)
         }
     }
@@ -626,6 +647,28 @@ struct LookPage: View {
             InlineRow(label: "Watch my cursor", caption: "his eyes follow the mouse") { LeafSwitch(isOn: model.binding(Key.watchCursor), label: "Watch my cursor") }
             InlineRow(label: "Blink", caption: "now and then") { LeafSwitch(isOn: model.binding(Key.blink), label: "Blink") }
             InlineRow(label: "Sketchy arms", caption: "lines wiggle like a drawing") { LeafSwitch(isOn: model.binding(Key.sketchy), label: "Sketchy arms") }
+        }
+    }
+}
+
+// How hard he works your Mac: fewer frames and simpler drawing for slower machines.
+struct PerformancePage: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        let fps = Int(model.number(Key.fps).rounded())
+        let quality = model.string(Key.quality)
+        VStack(alignment: .leading, spacing: 8) {
+            StackedRow(label: "Frame rate", caption: fps <= 20 ? "easy on your Mac" : fps <= 40 ? "normal" : "extra smooth") {
+                Chips(options: [("15 fps", "15"), ("30 fps", "30"), ("60 fps", "60")], selected: String(fps)) {
+                    model.set(Key.fps, Double($0) ?? 30)
+                }
+            }
+            StackedRow(label: "Quality", caption: quality == "low" ? "fastest, a bit jagged" : quality == "medium" ? "lighter, still smooth" : "the full drawing") {
+                Chips(options: [("Low", "low"), ("Medium", "medium"), ("High", "high")], selected: quality) {
+                    model.set(Key.quality, $0)
+                }
+            }
         }
     }
 }

@@ -78,7 +78,7 @@ final class PetView: NSView {
     private var armLayers: [(fill: CAShapeLayer, ink: CAShapeLayer, mark: CAShapeLayer, hand: CALayer)] = []
 
     // shapes and poses are in sprite pixels (y-down); map takes them to view points.
-    func showArms(_ shapes: [ArmShape], poses: [ArmPose], hands: [CGImage], map: CGAffineTransform,
+    func showArms(_ shapes: [ArmShape], poses: [ArmPose], hands: [CGImage], smooth: Bool, map: CGAffineTransform,
                   pointsPerPixel k: CGFloat, contentsScale: CGFloat) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -114,6 +114,7 @@ final class PetView: NSView {
             let box = spec.handBox
             let hand = layers.hand
             hand.contents = hands[i]
+            hand.minificationFilter = smooth ? .trilinear : .linear
             hand.contentsScale = contentsScale
             hand.transform = CATransform3DIdentity
             hand.bounds = CGRect(x: 0, y: 0, width: box.width * k, height: box.height * k)

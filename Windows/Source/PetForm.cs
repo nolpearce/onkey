@@ -48,6 +48,10 @@ namespace OnkeyDesktopPet
         private double retrySurfaceAt;
         private Point grabMouse;
         private double grabX, grabY;
+        // How a drag went, for the log: frames shown, and how long drawing them took.
+        private int dragFrames, dragDraws;
+        private long dragDrawTicks, dragDrawMax;
+        private double dragStart;
 
         public double X { get { return px; } }
         public double Y { get { return py; } }
@@ -326,7 +330,20 @@ namespace OnkeyDesktopPet
                 try { surface = new LayeredSurface(canvasWidth, canvasHeight); redraw = true; }
                 catch (Exception ex) { Log.Error("Making a drawing surface", ex); retrySurfaceAt = now + 2; return; }
             }
-            try { Draw(); }
+            try
+            {
+                if (!dragging) Draw();
+                else
+                {
+                    long before = Stopwatch.GetTimestamp();
+                    dragFrames++;
+                    if (Draw())
+                    {
+                        long took = Stopwatch.GetTimestamp() - before;
+                        dragDraws++; dragDrawTicks += took; dragDrawMax = Math.Max(dragDrawMax, took);
+                    }
+                }
+            }
             catch (Exception ex)
             {
                 // Drawn again from scratch on a new surface in a couple of seconds.
@@ -338,7 +355,8 @@ namespace OnkeyDesktopPet
             }
         }
 
-        private void Draw()
+        // Returns whether the picture had to be drawn again (rather than just moved).
+        private bool Draw()
         {
             int x = (int)Math.Round(px), y = (int)Math.Round(py);
             byte alpha = (byte)Math.Max(0, Math.Min(255, app.Settings.Number("opacity") * 255));
@@ -358,13 +376,19 @@ namespace OnkeyDesktopPet
                 if (x != shownX || y != shownY)
                     Native.SetWindowPos(Handle, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010);   // No size, z-order or activation change.
                 shownX = x; shownY = y;
-                return;
+                return false;
             }
+            // "quality": high is the full hand-drawn look; medium and low trade a little
+            // smoothness (cheaper filtering, fewer points per arm, low without anti-aliasing)
+            // for speed on slower PCs.
+            string quality = app.Settings.Get("quality");
+            bool high = quality != "medium" && quality != "low", low = quality == "low";
             using (Graphics g = Graphics.FromImage(surface.Canvas))
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.SmoothingMode = low ? SmoothingMode.None : SmoothingMode.AntiAlias;
+                g.InterpolationMode = high ? InterpolationMode.HighQualityBilinear : InterpolationMode.Bilinear;
+                g.PixelOffsetMode = high ? PixelOffsetMode.HighQuality : PixelOffsetMode.Half;
+                g.CompositingQuality = CompositingQuality.HighSpeed;
                 g.Clear(Color.Transparent);
                 if (squash != 0)
                 {
@@ -377,11 +401,24 @@ namespace OnkeyDesktopPet
                 // His arms go behind his body, which bobs up while his hands stay planted.
                 GraphicsState unlifted = g.Save();
                 OnkeyRenderer.ToSprite(g, PixelScale, 0);
-                app.Renderer.DrawArms(g, PixelScale, rig.Shapes(app.Settings.Bool("sketchy")), rig.Poses);
+                app.Renderer.DrawArms(g, PixelScale, rig.Shapes(app.Settings.Bool("sketchy"), ArmGeometry.SamplesFor(quality)), rig.Poses);
                 g.Restore(unlifted);
                 // His body (and face) lean and stretch as he goes.
                 OnkeyRenderer.Lean(g, PixelScale, currentBounce, rig.Lean, rig.Stretch);
-                g.DrawImage(current, new RectangleF(0, -(float)Math.Round(currentBounce * PixelScale), current.Width, current.Height));
+                int lift = (int)Math.Round(currentBounce * PixelScale);
+                if (squash == 0 && rig.Lean == 0 && rig.Stretch == 1)
+                {
+                    // His body is already drawn at this size, so it's copied pixel for pixel:
+                    // filtering it as if it were being resized was most of the cost of a frame.
+                    InterpolationMode interpolation = g.InterpolationMode;
+                    PixelOffsetMode offset = g.PixelOffsetMode;
+                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.DrawImage(current, new Rectangle(0, -lift, current.Width, current.Height), 0, 0, current.Width, current.Height, GraphicsUnit.Pixel);
+                    g.InterpolationMode = interpolation;
+                    g.PixelOffsetMode = offset;
+                }
+                else g.DrawImage(current, new RectangleF(0, -lift, current.Width, current.Height));
                 OnkeyRenderer.ToSprite(g, PixelScale, currentBounce);
                 if (app.Watching)
                     for (int i = 0; i < 2; i++)
@@ -400,6 +437,7 @@ namespace OnkeyDesktopPet
             shownGaze0X = g0x; shownGaze0Y = g0y; shownGaze1X = g1x; shownGaze1Y = g1y;
             shownLid0 = lid0; shownLid1 = lid1; shownMouth = mouth; shownSquash = squash;
             redraw = false; armsChanged = false;
+            return true;
         }
 
         // Dragging (when "Let me drag Onkey around" is ticked)
@@ -418,6 +456,11 @@ namespace OnkeyDesktopPet
             Point now = Cursor.Position;
             int dx = now.X - grabMouse.X, dy = now.Y - grabMouse.Y;
             if (!dragMoved && Math.Abs(dx) + Math.Abs(dy) < 3) return;
+            if (!dragging)
+            {
+                dragFrames = dragDraws = 0; dragDrawTicks = dragDrawMax = 0;
+                dragStart = app.Wall.Elapsed.TotalSeconds;
+            }
             dragMoved = true; dragging = true;
             px = grabX + dx; py = grabY + dy;
             Present();
@@ -429,10 +472,24 @@ namespace OnkeyDesktopPet
             if (e.Button != MouseButtons.Left) return;
             if (!dragMoved) { app.Speak(this, true); return; }
             dragging = false;
+            LogDrag();
             Area = app.AreaAt(Cursor.Position);
             RestFor(3);
             PickTarget();
             if (app.IsLead(this)) app.SavePosition();
+        }
+
+        // One line per drag of a second or more, so a slow drag shows up in the log (and in a
+        // problem report) with what it cost.
+        private void LogDrag()
+        {
+            double seconds = app.Wall.Elapsed.TotalSeconds - dragStart;
+            if (seconds < 1 || dragDraws == 0) return;
+            double ms = 1000.0 / Stopwatch.Frequency;
+            Log.Info(string.Format(CultureInfo.InvariantCulture,
+                "Dragged for {0:0.0} s: {1} redraws ({8} updates in all) ({2:0} a second, aiming for {3}), drawing took {4:0.0} ms on average, {5:0.0} ms at most; quality {6}, size {7:0.##}x on screen",
+                seconds, dragDraws, dragDraws / seconds, app.Settings.Number("fps"), dragDrawTicks * ms / dragDraws, dragDrawMax * ms,
+                app.Settings.Get("quality"), PixelScale, dragFrames));
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)

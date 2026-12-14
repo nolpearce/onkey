@@ -8,6 +8,7 @@ enum Key {
     static let count = "count", dance = "dance"
     static let checkUpdates = "checkUpdates"
     static let floppyArms = "floppyArms", sketchy = "sketchy", lively = "lively"
+    static let fps = "fps", quality = "quality"
     static let savedX = "savedX", savedY = "savedY"
 }
 
@@ -18,6 +19,8 @@ struct Prefs {
     var soundOn = true, soundGap = 90.0, volume = 1.0
     var size: CGFloat = 1, watchCursor = true, blink = true, dance = false
     var floppyArms = true, sketchy = true, lively = true
+    // Frames a second, and "high", "medium" or "low" drawing (see the Performance tab).
+    var fps = 30.0, quality = "high"
 
     init() {}
     init(_ d: UserDefaults) {
@@ -34,5 +37,7 @@ struct Prefs {
         floppyArms = d.bool(forKey: Key.floppyArms)
         sketchy = d.bool(forKey: Key.sketchy)
         lively = d.bool(forKey: Key.lively)
+        fps = min(120, max(10, d.double(forKey: Key.fps)))
+        quality = d.string(forKey: Key.quality) ?? "high"
     }
 }

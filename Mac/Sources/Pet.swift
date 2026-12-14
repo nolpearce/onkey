@@ -128,7 +128,8 @@ final class Pet {
         view.setLean(rig.lean, stretch: rig.stretch,
                      pivot: CGPoint(x: pivot.x * size, y: (OnkeyRenderer.canvas.height - pivot.y) * size))
         let k = size * CGFloat(OnkeyRenderer.spriteScale)
-        view.showArms(rig.shapes(sketchy: prefs.sketchy), poses: rig.poses, hands: app.renderer.hands,
+        view.showArms(rig.shapes(sketchy: prefs.sketchy, samples: ArmGeometry.samplesFor(prefs.quality)),
+                      poses: rig.poses, hands: app.renderer.hands, smooth: prefs.quality == "high",
                       map: OnkeyRenderer.spriteToView(size: size), pointsPerPixel: k, contentsScale: 1 / k)
         // The eyes, lids and mouth bob with his head.
         shownPupils = nil; lidsShown = true; mouthShown = true

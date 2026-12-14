@@ -14,7 +14,7 @@ namespace OnkeyDesktopPet
     // and every change takes effect straight away. It closes when you click anywhere else.
     internal sealed class SettingsPanel : Form
     {
-        public const float PageWidth = 380, PageHeight = 666;
+        public const float PageWidth = 380, PageHeight = 716;
         // The card the settings sit on, and the columns inside it.
         public const float CardLeft = 12, CardTop = 124, CardRight = PageWidth - 12, CardBottom = PageHeight - 12;
         public const float LabelLeft = 30, ControlRight = CardRight - 18;
@@ -33,7 +33,8 @@ namespace OnkeyDesktopPet
         private double fade, fadeTarget = 1;   // 0 hidden ... 1 fully shown.
         private Point home;
         private Size slideFrom;
-        public readonly Font TitleFont, TabFont, LabelFont, ChipFont, SmallFont;
+        public readonly Font TitleFont, LabelFont, ChipFont, SmallFont;
+        public Font TabFont;   // Shrinks a little if the tab names need it to fit.
 
         private sealed class Page
         {
@@ -68,6 +69,7 @@ namespace OnkeyDesktopPet
             head = app.RenderHead((int)Math.Round(40 * scale));
 
             BuildPages();
+            LayoutTabs(hand);
             app.SettingsChanged += Changed;
             animator.Interval = 15;
             animator.Tick += delegate { Animate(); };
@@ -270,6 +272,20 @@ namespace OnkeyDesktopPet
             Inline(look, "Blink", Switch("blink"), delegate { return "now and then"; });
             Inline(look, "Sketchy arms", Switch("sketchy"), delegate { return "lines wiggle like a drawing"; });
 
+            // How hard he works your PC: fewer frames and simpler drawing for slower machines.
+            Page performance = AddPage("Performance");
+            Stacked(performance, "Frame rate", Choices("fps", "15 fps", "15", "30 fps", "30", "60 fps", "60"), delegate
+            {
+                double v = app.Settings.Number("fps");
+                return v <= 20 ? "easy on your PC" : v <= 40 ? "normal" : "extra smooth";
+            });
+            Stacked(performance, "Quality", Choices("quality", "Low", "low", "Medium", "medium", "High", "high"), delegate
+            {
+                string q = app.Settings.Get("quality");
+                return q == "low" ? "fastest, a bit jagged" : q == "medium" ? "lighter, still smooth" : "the full drawing";
+            });
+
+            UpdatesPage = pages.Count;
             Page updates = AddPage("Updates");
             Full(updates, new UpdateCard(updater, head));
             Inline(updates, "Check by himself", Switch("checkUpdates"), delegate { return "looks every few hours"; });
@@ -283,10 +299,41 @@ namespace OnkeyDesktopPet
         {
             Page page = new Page();
             page.Name = name;
-            float width = 78, gap = 6;
-            page.Tab = new RectangleF(CardLeft + 10 + pages.Count * (width + gap), CardTop - 32, width, 36);
             pages.Add(page);
             return page;
+        }
+
+        // Each tab is as wide as its name plus a little room, sharing out what's left of the
+        // card's width; if the names don't fit at all, the tab font shrinks until they do.
+        private void LayoutTabs(FontFamily hand)
+        {
+            const float gap = 5, pad = 10, room = CardRight - CardLeft - 20;
+            float[] widths = new float[pages.Count];
+            using (Bitmap scratch = new Bitmap(1, 1))
+            using (Graphics g = Graphics.FromImage(scratch))
+            {
+                for (float size = 14; ; size -= 0.5f)
+                {
+                    if (size < 14) { TabFont.Dispose(); TabFont = new Font(hand, size, FontStyle.Bold, GraphicsUnit.Pixel); }
+                    float total = gap * (pages.Count - 1);
+                    for (int i = 0; i < pages.Count; i++)
+                    {
+                        widths[i] = g.MeasureString(pages[i].Name, TabFont).Width + 2 * pad;
+                        total += widths[i];
+                    }
+                    if (total <= room || size <= 10)
+                    {
+                        float extra = Math.Max(0, (room - total) / pages.Count);
+                        float x = CardLeft + 10;
+                        for (int i = 0; i < pages.Count; i++)
+                        {
+                            pages[i].Tab = new RectangleF(x, CardTop - 32, widths[i] + extra, 36);
+                            x += widths[i] + extra + gap;
+                        }
+                        return;
+                    }
+                }
+            }
         }
 
         private float NextTop(Page page)
@@ -559,7 +606,7 @@ namespace OnkeyDesktopPet
             Invalidate();
         }
 
-        private const int UpdatesPage = 3;
+        private int UpdatesPage;   // Which tab is Updates, set when the tabs are made.
 
         // Opens the Updates tab, where the whole update happens.
         public void ShowUpdates() { SelectPage(UpdatesPage); }
