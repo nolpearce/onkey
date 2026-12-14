@@ -67,27 +67,30 @@ if let i = CommandLine.arguments.firstIndex(of: "--export"), i + 1 < CommandLine
         write(RenderedFrame(image: pupil.image, opaqueBounds: pupil.rect), "pupil\(n).png")
         print("pupil\(n) rect \(pupil.rect) center \(pupil.center)")
     }
-    // Rig test: a stride walking left, then picked up, shaken about and put down, at 2x.
+    // Rig test: a stride walking left, a climb up, then picked up, shaken about and put down, at 2x.
     let rig = ArmRig()
     let body = r.renderBody(pixelsPerPoint: 2)!
     let k2 = 2 * CGFloat(OnkeyRenderer.spriteScale)
     var origin = CGPoint.zero
-    for n in 0..<90 {
+    for n in 0..<110 {
         let dt = 1.0 / 30
-        if n < 30 { rig.walked(dx: -532 * dt, distance: 532 * dt) }
-        let carried = n >= 34 && n < 75
-        if carried { origin.x += n < 50 ? 60 : n < 60 ? -80 : 0; origin.y += n < 40 ? -40 : 0 }
-        _ = rig.update(dt: dt, origin: origin, carried: carried, floppy: true, sketchy: true)
+        if n < 30 { rig.walked(dx: -532 * dt, dy: 0, distance: 532 * dt) }
+        else if n < 50 { rig.walked(dx: 0, dy: -370 * dt, distance: 370 * dt) }
+        let carried = n >= 54 && n < 95
+        if carried { origin.x += n < 66 ? 60 : n < 76 ? -80 : 0; origin.y += n < 60 ? -40 : 0 }
+        _ = rig.update(dt: dt, origin: origin, carried: carried, floppy: true, sketchy: true, lively: true)
         let view = PetView(frame: NSRect(x: 0, y: 0, width: OnkeyRenderer.canvas.width * 2, height: OnkeyRenderer.canvas.height * 2))
         view.show(body.image, scale: 1)
         view.setBodyLift(CGFloat(rig.bounce) * 2)
+        let pivot = OnkeyRenderer.canvasPoint(ArmRig.pivot, bounce: CGFloat(rig.bounce))
+        view.setLean(rig.lean, stretch: rig.stretch, pivot: CGPoint(x: pivot.x * 2, y: (OnkeyRenderer.canvas.height - pivot.y) * 2))
         view.showArms(rig.shapes(sketchy: true), poses: rig.poses, hands: r.hands, smooth: true, map: OnkeyRenderer.spriteToView(size: 2),
                       pointsPerPixel: k2, contentsScale: 1 / k2)
         let size = view.bounds.size
         let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         view.layer!.render(in: ctx)
-        write(RenderedFrame(image: ctx.makeImage()!, opaqueBounds: .zero), String(format: "rig%02d.png", n))
+        write(RenderedFrame(image: ctx.makeImage()!, opaqueBounds: .zero), String(format: "rig%03d.png", n))
     }
     exit(0)
 }

@@ -577,6 +577,7 @@ struct MovesPage: View {
             StackedRow(label: "Walking speed", caption: speed < 30 ? "a slow stroll" : speed < 60 ? "normal" : speed < 120 ? "fast" : "zoomies!") {
                 VineSlider("Walking speed", value: speed, range: 10...200, spoken: "\(Int(speed))") { model.set(Key.speed, $0.rounded()) }
             }
+            InlineRow(label: "Lively moves", caption: "he hauls himself along and climbs") { LeafSwitch(isOn: model.binding(Key.lively), label: "Lively moves") }
             InlineRow(label: "Floppy arms", caption: "they dangle when you carry him") { LeafSwitch(isOn: model.binding(Key.floppyArms), label: "Floppy arms") }
             SignButton(title: "Bring Onkey to this screen") { model.app.bringHere() }
         }
