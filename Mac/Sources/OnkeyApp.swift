@@ -1,12 +1,15 @@
 import AppKit
 import AVFoundation
 import ServiceManagement
+import UniformTypeIdentifiers
 
 final class OnkeyApp: NSObject, NSApplicationDelegate {
     let defaults = UserDefaults.standard
     // Draws him in the skin he's wearing; replaced when the skin changes.
     private(set) var renderer: OnkeyRenderer!
     private(set) var skin = Skin.classic
+    // What went wrong adding a skin, shown beside "Skin" until the skin changes.
+    private(set) var skinNote: String?
     private var statusItem: NSStatusItem!
     private var pauseItem: NSMenuItem!
     private var updateItem: NSMenuItem!
@@ -150,7 +153,7 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
     // Loads a skin's picture and draws him in it from now on. A missing or broken picture
     // leaves him as he was.
     @discardableResult private func wear(_ skin: Skin) -> Bool {
-        let url = Self.assetFolder().appendingPathComponent(skin.file)
+        let url = skin.isCustom ? URL(fileURLWithPath: skin.file) : Self.assetFolder().appendingPathComponent(skin.file)
         guard let r = OnkeyRenderer(spriteURL: url, skin: skin) else {
             Log.warn("Couldn't load the \(skin.name) skin from \(url.path)")
             return false
@@ -158,6 +161,43 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
         renderer = r
         self.skin = skin
         return true
+    }
+
+    // Picks a PNG and adds it as a skin, then wears it. The file picker can't sit over the
+    // drop-down, so the drop-down steps aside and comes back on the Look tab afterwards.
+    func addSkin() {
+        settingsPanel?.close()
+        Skin.prepareFolder(templateFrom: Self.assetFolder())
+        let open = NSOpenPanel()
+        open.title = "Add a skin"
+        open.message = "Choose a PNG drawn on the skin template (in the Template folder here)."
+        open.prompt = "Add skin"
+        open.allowedContentTypes = [.png]
+        open.allowsMultipleSelection = false
+        open.directoryURL = Skin.folder
+        NSApp.activate(ignoringOtherApps: true)
+        open.begin { [weak self] response in
+            guard let self else { return }
+            if response == .OK, let url = open.url {
+                switch Skin.add(url) {
+                case .success(let added): self.change(Key.skin, to: added.id)
+                case .failure(let problem):
+                    Log.warn("Couldn't add \(url.lastPathComponent) as a skin: \(problem.message)")
+                    self.skinNote = problem.message
+                }
+            }
+            self.showSettings()
+            self.settingsPanel?.showTab(SettingsView.lookTab)
+            self.onSettingsChanged?()
+        }
+    }
+
+    // Moves one of your own skins to the Trash; if he's wearing it, he goes back to Classic.
+    func removeSkin(_ doomed: Skin) {
+        guard doomed.isCustom else { return }
+        if skin.id == doomed.id { change(Key.skin, to: Skin.classic.id) }
+        Skin.remove(doomed)
+        onSettingsChanged?()
     }
 
     private func renderFrames() {
@@ -270,6 +310,7 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
             renderFrames()
             pets.forEach { $0.resize(from: oldWindowSize) }
         case Key.skin:
+            skinNote = nil
             if wear(Skin.find(value as? String)) {
                 renderFrames()
                 pets.forEach { $0.framesChanged(); $0.updateFace(dt: 1) }

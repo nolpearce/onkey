@@ -26,6 +26,8 @@ namespace OnkeyDesktopPet
         // Draws him in the skin he's wearing; replaced when the skin changes.
         public OnkeyRenderer Renderer;
         public Skin Skin = Skin.Classic;
+        // What went wrong adding a skin, shown beside "Skin" until the skin changes.
+        public string SkinNote;
         public readonly OnkeySound Sound;
         // The lowest opaque row of him at rest (points, unscaled): where his hands end.
         public float IdleBottom = OnkeyRenderer.CanvasHeight;
@@ -184,7 +186,7 @@ namespace OnkeyDesktopPet
         // leaves him as he was.
         private bool WearSkin(Skin skin)
         {
-            string path = Path.Combine(assetFolder, skin.File);
+            string path = skin.IsCustom ? skin.File : Path.Combine(assetFolder, skin.File);
             OnkeyRenderer next;
             try
             {
@@ -197,6 +199,36 @@ namespace OnkeyDesktopPet
             Skin = skin;
             if (old != null) old.Dispose();
             return true;
+        }
+
+        // The folder the skin file picker opens in, with the drawing template beside your skins.
+        public string PrepareSkinFolder()
+        {
+            Skin.PrepareFolder(assetFolder);
+            return Skin.Folder;
+        }
+
+        // Adds a PNG as a skin and wears it, or says what's wrong beside "Skin".
+        public void AddSkin(string path)
+        {
+            string problem;
+            Skin added = Skin.Add(path, out problem);
+            if (added != null) Change("skin", added.Id);
+            else
+            {
+                Log.Warn("Couldn't add " + Path.GetFileName(path) + " as a skin: " + problem);
+                SkinNote = problem;
+                RefreshMenu();
+            }
+        }
+
+        // Deletes one of your own skins; if he's wearing it, he goes back to Classic.
+        public void RemoveSkin(Skin doomed)
+        {
+            if (!doomed.IsCustom) return;
+            if (Skin.Id == doomed.Id) Change("skin", Skin.Classic.Id);
+            Skin.Remove(doomed);
+            RefreshMenu();
         }
 
         public void RenderFrames()
@@ -323,6 +355,7 @@ namespace OnkeyDesktopPet
                     RenderFrames();
                     break;
                 case "skin":
+                    SkinNote = null;
                     if (WearSkin(Skin.Find(value)))
                     {
                         RenderFrames();

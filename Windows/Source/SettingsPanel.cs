@@ -29,6 +29,7 @@ namespace OnkeyDesktopPet
         private Widget pressed, hovered;
         private Bitmap backdrop, head;
         private string headSkin;   // The skin his head at the top was drawn in.
+        private bool picking;      // The skin file picker is open over it.
         private readonly Timer animator = new Timer();
         private readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
         private double fade, fadeTarget = 1;   // 0 hidden ... 1 fully shown.
@@ -109,7 +110,7 @@ namespace OnkeyDesktopPet
             // response to a switch here), take focus back rather than closing.
             BeginInvoke((MethodInvoker)delegate
             {
-                if (IsDisposed || FadingOut) return;
+                if (IsDisposed || FadingOut || picking) return;
                 Form now = Form.ActiveForm;
                 if (now == this) return;
                 if (now != null || pressed != null) Activate();
@@ -272,9 +273,7 @@ namespace OnkeyDesktopPet
             Full(sound, play);
 
             Page look = AddPage("Look");
-            string[] skins = new string[Skin.All.Length * 2];
-            for (int i = 0; i < Skin.All.Length; i++) { skins[i * 2] = Skin.All[i].Name; skins[i * 2 + 1] = Skin.All[i].Id; }
-            Stacked(look, "Skin", Choices("skin", skins), delegate { return app.Skin.Caption; });
+            Stacked(look, "Skin", new SkinPicker(app, PickSkin), delegate { return app.SkinNote ?? app.Skin.Caption; });
             // Re-rendering every frame is too slow to follow the mouse, so size waits for the drop.
             Stacked(look, "Size", NumberSlider("size", 0.4, 3, true), delegate { return Percent(app.Settings.Number("size")); });
             Stacked(look, "See-through", NumberSlider("opacity", 0.2, 1, false), delegate
@@ -295,6 +294,23 @@ namespace OnkeyDesktopPet
             Inline(updates, "Check by himself", Switch("checkUpdates"), delegate { return "looks every few hours"; });
             Inline(updates, "Open at startup", new Toggle(delegate { return app.OpensAtLogin; }, delegate(bool on) { app.ToggleLogin(); }),
                 delegate { return "when Windows starts"; });
+        }
+
+        // Picks a PNG to add as a skin. The picker belongs to the panel so it opens on top of it,
+        // and the panel stays open behind it.
+        private void PickSkin()
+        {
+            using (OpenFileDialog open = new OpenFileDialog())
+            {
+                open.Title = "Add a skin - a PNG drawn on the skin template (in the Template folder here)";
+                open.Filter = "PNG pictures (*.png)|*.png";
+                open.InitialDirectory = app.PrepareSkinFolder();
+                open.RestoreDirectory = true;
+                picking = true;
+                try { if (open.ShowDialog(this) == DialogResult.OK) app.AddSkin(open.FileName); }
+                finally { picking = false; }
+            }
+            if (!IsDisposed) { Activate(); Invalidate(); }
         }
 
         private void Flip(string key) { app.Change(key, app.Settings.Bool(key) ? "false" : "true"); }
@@ -1030,6 +1046,115 @@ namespace OnkeyDesktopPet
             int i = ChipAt(p);
             if (i >= 0 && i == pressedChip) set(values[i]);
             pressedChip = -1;
+        }
+    }
+
+    // Steps through his skins (Classic, then your own), with Add to pick a PNG drawn on the
+    // template and Remove for your own ones, which asks "Sure?" first.
+    internal sealed class SkinPicker : Widget
+    {
+        private readonly OnkeyApp app;
+        private readonly Action add;
+        private const float H = 30, Gap = 6, Arrow = 30;
+        private int pressedPart = -1;
+        private double confirming;   // Seconds left to tap "Sure?".
+        private string confirmingId;
+
+        public SkinPicker(OnkeyApp app, Action add) { this.app = app; this.add = add; }
+
+        public override float Measure(float width) { return H; }
+
+        private float AddWidth { get { return 46; } }
+        private float RemoveWidth { get { return 70; } }
+
+        // 0 previous, 1 the name, 2 next, 3 add, 4 remove.
+        private RectangleF Part(int i)
+        {
+            float right = Bounds.Right, removeLeft = right - RemoveWidth, addLeft = removeLeft - Gap - AddWidth;
+            float nextLeft = addLeft - Gap - Arrow, nameLeft = Bounds.Left + Arrow + Gap;
+            switch (i)
+            {
+                case 0: return new RectangleF(Bounds.Left, Bounds.Top, Arrow, H);
+                case 1: return new RectangleF(nameLeft, Bounds.Top, nextLeft - Gap - nameLeft, H);
+                case 2: return new RectangleF(nextLeft, Bounds.Top, Arrow, H);
+                case 3: return new RectangleF(addLeft, Bounds.Top, AddWidth, H);
+                default: return new RectangleF(removeLeft, Bounds.Top, RemoveWidth, H);
+            }
+        }
+
+        private bool Confirming { get { return confirming > 0 && confirmingId == app.Skin.Id; } }
+
+        private bool PartEnabled(int i, int count)
+        {
+            if (i == 0 || i == 2) return count > 1;
+            if (i == 4) return app.Skin.IsCustom;
+            return i == 3;
+        }
+
+        public override void Paint(Graphics g, bool enabled, bool hover)
+        {
+            int count = Skin.All.Length;
+            string[] texts = { "\u2039", app.Skin.Name, "\u203A", "Add", Confirming ? "Sure?" : "Remove" };
+            for (int i = 0; i < 5; i++)
+            {
+                RectangleF r = Part(i);
+                bool chosen = i == 1, on = enabled && PartEnabled(i, count);
+                using (GraphicsPath path = Sketch.Box(r, 12, Sketch.Seed(r) + i, 1.3f))
+                {
+                    Color fill = chosen ? Jungle.Leaf : i == pressedPart ? Color.FromArgb(226, 214, 180) : Jungle.Paper;
+                    using (Brush b = new SolidBrush(Dim(fill, on || chosen))) g.FillPath(b, path);
+                    Sketch.Stroke(g, path, Dim(Jungle.Ink, on || chosen), chosen ? 2.4f : 1.6f);
+                }
+                string text = texts[i];
+                Font font = i == 0 || i == 2 ? Form.LabelFont : Form.ChipFont;
+                SizeF size = g.MeasureString(text, font);
+                // A long name loses letters from its end to fit the chip.
+                while (i == 1 && text.Length > 1 && size.Width > r.Width - 12)
+                {
+                    text = text.Substring(0, text.Length - 1);
+                    size = g.MeasureString(text + "...", font);
+                    if (size.Width <= r.Width - 12) { text += "..."; break; }
+                }
+                Jungle.Text(g, text, font, Dim(chosen ? Jungle.Paper : Jungle.Ink, on || chosen),
+                    new PointF(r.Left + (r.Width - size.Width) / 2, r.Top + (r.Height - size.Height) / 2));
+            }
+        }
+
+        private int PartAt(PointF p)
+        {
+            int count = Skin.All.Length;
+            for (int i = 0; i < 5; i++) if (i != 1 && Part(i).Contains(p) && PartEnabled(i, count)) return i;
+            return -1;
+        }
+
+        public override void Down(PointF p) { pressedPart = PartAt(p); }
+
+        public override void Up(PointF p)
+        {
+            int i = PartAt(p);
+            bool hit = i >= 0 && i == pressedPart;
+            pressedPart = -1;
+            if (!hit) return;
+            if (i == 0 || i == 2) Step(i == 0 ? -1 : 1);
+            else if (i == 3) { confirming = 0; add(); }
+            else if (Confirming) { confirming = 0; app.RemoveSkin(app.Skin); }
+            else { confirming = 3; confirmingId = app.Skin.Id; }
+        }
+
+        private void Step(int by)
+        {
+            confirming = 0;
+            Skin[] skins = Skin.All;
+            int at = 0;
+            for (int i = 0; i < skins.Length; i++) if (skins[i].Id == app.Skin.Id) at = i;
+            app.Change("skin", skins[(at + by + skins.Length) % skins.Length].Id);
+        }
+
+        public override bool Animate(double dt)
+        {
+            if (confirming <= 0) return false;
+            confirming -= dt;
+            return confirming <= 0;   // One more redraw to put "Remove" back.
         }
     }
 

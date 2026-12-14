@@ -330,7 +330,7 @@ struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     private var tab: Int { model.tab }
     private let tabs = ["Moves", "Sound", "Look", "Updates"]
-    static let updatesTab = 3
+    static let lookTab = 2, updatesTab = 3
     private static let cardTop: CGFloat = 124, footerHeight: CGFloat = 50
 
     var body: some View {
@@ -615,8 +615,8 @@ struct LookPage: View {
         let opacity = model.number(Key.opacity)
         let desktop = model.string(Key.layer) == "desktop"
         VStack(alignment: .leading, spacing: 8) {
-            StackedRow(label: "Skin", caption: model.app.skin.caption) {
-                Chips(options: Skin.all.map { (name: $0.name, value: $0.id) }, selected: model.app.skin.id) { model.set(Key.skin, $0) }
+            StackedRow(label: "Skin", caption: model.app.skinNote ?? model.app.skin.caption) {
+                SkinPicker(model: model)
             }
             StackedRow(label: "Size", caption: percent(model.number(Key.size))) {
                 // Re-rendering every frame is too slow to follow the mouse, so size waits for the drop.
@@ -987,6 +987,56 @@ struct Chips: View {
                     .accessibilityAction { choose(options[i].value) }
             }
         }
+    }
+}
+
+// Steps through his skins (Classic, then your own), with Add to pick a PNG drawn on the template
+// and Remove for your own ones, which asks "Sure?" first.
+struct SkinPicker: View {
+    @ObservedObject var model: SettingsModel
+    @State private var confirming = false
+
+    var body: some View {
+        let skins = Skin.all
+        let current = model.app.skin
+        let i = skins.firstIndex { $0.id == current.id } ?? 0
+        HStack(spacing: 6) {
+            chip("‹", label: "Previous skin", seed: 3, enabled: skins.count > 1) { step(skins, i, -1) }
+            Text(current.name).font(Jungle.chip).lineLimit(1).truncationMode(.tail)
+                .foregroundColor(Jungle.paper)
+                .padding(.horizontal, 9).frame(maxWidth: .infinity).frame(height: 30)
+                .background(Lit(on: true, radius: 12, seed: 17, wobble: 1.3))
+                .accessibilityLabel("Skin: \(current.name)")
+            chip("›", label: "Next skin", seed: 5, enabled: skins.count > 1) { step(skins, i, 1) }
+            chip("Add", label: "Add a skin", seed: 7, enabled: true) { confirming = false; model.app.addSkin() }
+            chip(confirming ? "Sure?" : "Remove", label: confirming ? "Sure? Remove \(current.name)" : "Remove this skin",
+                 seed: 11, enabled: current.isCustom) {
+                if confirming { confirming = false; model.app.removeSkin(current) }
+                else {
+                    confirming = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { confirming = false }
+                }
+            }
+        }
+        .onChange(of: current.id) { _ in confirming = false }
+    }
+
+    private func step(_ skins: [Skin], _ i: Int, _ by: Int) {
+        confirming = false
+        model.set(Key.skin, skins[(i + by + skins.count) % skins.count].id)
+    }
+
+    private func chip(_ text: String, label: String, seed: Int, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Text(text).font(Jungle.chip)
+            .foregroundColor(enabled ? Jungle.ink : Jungle.faded)
+            .padding(.horizontal, 9).frame(minWidth: 30).frame(height: 30)
+            .background(Lit(on: false, radius: 12, seed: seed, wobble: 1.3).opacity(enabled ? 1 : 0.5))
+            .contentShape(Rectangle())
+            .onTapGesture { if enabled { action() } }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if enabled { action() } }
     }
 }
 

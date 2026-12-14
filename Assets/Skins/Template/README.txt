@@ -13,4 +13,9 @@ DRAWING A SKIN FOR ONKEY
    - Arms: the app draws them in brown, so leave them be. You can redraw the hands inside the purple
      boxes, joining the arm at the dashed wrist line.
 5. Hide the guides and export the whole canvas as a PNG with a transparent background.
-6. Check it: python3 Assets/Skins/check-skin.py your-skin.png
+   The file's name becomes the skin's name.
+6. In Onkey's settings, open the Look tab and choose Add next to Skin, then pick your PNG.
+   If Onkey can't find his eyes in it, it says so there; check step 4 and try again.
+   Remove (tap it twice) takes a skin of your own away again.
+
+For developers: python3 Assets/Skins/check-skin.py your-skin.png checks a drawing from the command line.
