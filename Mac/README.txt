@@ -18,7 +18,8 @@ close it.
                   and Bring Onkey to this screen
   Sound           on/off, how often, volume, and Say oooo now. His mouth
                   opens while he makes the sound.
-  Look            skin (Classic or Pumpkin), size, how see-through he is,
+  Look            skin (Classic, or add your own picture drawn on
+                  the template), size, how see-through he is,
                   in front of windows or on the desktop behind them,
                   whether he stays over full-screen apps, eyes that watch
                   your cursor, and blinking

@@ -54,7 +54,7 @@ namespace OnkeyDesktopPet
         private readonly MusicListener listener = new MusicListener();
         private double danceLevel;   // Eases between 0 (still) and 1 (bopping) as music starts and stops.
         private int tickCount;
-        private bool exiting;
+        private bool exiting, addingSkin;
         // What the last note by the clock was about ("update" or "crash"), for when it's clicked.
         private string balloon;
 
@@ -76,8 +76,9 @@ namespace OnkeyDesktopPet
             if (!WearSkin(Skin.Find(Settings.Get("skin"))))
             {
                 Renderer = new OnkeyRenderer(sprite, Skin.Classic);
-                Settings.Set("skin", Skin.Classic.Id);   // So choosing the skin again retries it.
             }
+            // A skin that's gone or won't load leaves him classic; saying so means choosing it again retries it.
+            if (Settings.Get("skin") != Skin.Id) Settings.Set("skin", Skin.Id);
             string soundPath = Path.Combine(assetFolder, Path.Combine("Sounds", "oooo.wav"));
             if (File.Exists(soundPath))
             {
@@ -89,7 +90,7 @@ namespace OnkeyDesktopPet
             RenderFrames();
 
             // The first Onkey comes back where he was last time.
-            Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Rectangle area = AreaAt(Cursor.Position);
             Point origin = new Point(area.Right - CanvasPixelsWide - 60, area.Bottom - CanvasPixelsHigh - 40);
             if (Settings.Has("savedX"))
             {
@@ -98,7 +99,7 @@ namespace OnkeyDesktopPet
                 {
                     Rectangle near = screen.WorkingArea;
                     near.Inflate(200, 200);
-                    if (near.Contains(saved)) { area = screen.WorkingArea; origin = saved; break; }
+                    if (near.Contains(saved)) { area = ScreenArea.For(screen, Settings.Bool("aboveTaskbar")); origin = saved; break; }
                 }
             }
             AddPet(origin, area);
@@ -173,7 +174,7 @@ namespace OnkeyDesktopPet
             }
             while (pets.Count < wanted)
             {
-                Rectangle area = pets.Count > 0 ? pets[0].Area : Screen.FromPoint(Cursor.Position).WorkingArea;
+                Rectangle area = pets.Count > 0 ? pets[0].Area : AreaAt(Cursor.Position);
                 Point origin = new Point(area.Left + Random.Next(Math.Max(1, area.Width - CanvasPixelsWide)),
                                          area.Top + Random.Next(Math.Max(1, area.Height - CanvasPixelsHigh)));
                 AddPet(origin, area);
@@ -301,6 +302,65 @@ namespace OnkeyDesktopPet
             if (panel != null) panel.ShowUpdates();
         }
 
+        private void ChangeSkin(Skin skin)
+        {
+            if (WearSkin(skin))
+            {
+                RenderFrames();
+                Icon oldIcon = tray.Icon;
+                tray.Icon = MakeTrayIcon();
+                if (oldIcon != null) { Native.DestroyIcon(oldIcon.Handle); oldIcon.Dispose(); }
+            }
+            Settings.Set("skin", Skin.Id);
+        }
+
+        // Asks for a picture to wear, checks it, keeps a copy and puts it on him. The settings
+        // panel closes first, since it's always on top and closes when it loses the focus.
+        public void AddSkin()
+        {
+            if (addingSkin) return;
+            addingSkin = true;
+            if (panel != null) panel.FadeOut();
+            System.Windows.Forms.Timer faded = new System.Windows.Forms.Timer();
+            faded.Interval = 250;
+            faded.Tick += delegate
+            {
+                faded.Dispose();
+                try { PickSkin(); }
+                finally { addingSkin = false; }
+            };
+            faded.Start();
+        }
+
+        private void PickSkin()
+        {
+            string picture;
+            using (OpenFileDialog picker = new OpenFileDialog())
+            {
+                picker.Title = "Choose a skin for Onkey: a 1774 x 887 PNG drawn on the skin template";
+                picker.Filter = "PNG pictures (*.png)|*.png";
+                if (picker.ShowDialog() != DialogResult.OK) return;
+                picture = picker.FileName;
+            }
+            try { Skin.Add(picture); }
+            catch (Exception ex)
+            {
+                Log.Error("Adding a skin", ex);
+                if (MessageBox.Show(ex.Message + "\n\nOpen the skin template?", "Onkey can't wear that one",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) OpenSkinTemplate();
+                return;
+            }
+            ChangeSkin(Skin.Find("custom"));
+            RefreshMenu();
+            foreach (PetForm pet in pets) pet.Present();
+        }
+
+        public void OpenSkinTemplate()
+        {
+            try { Process.Start(Skin.TemplateUrl); }
+            catch (Exception ex) { Log.Error("Opening the skin template", ex); }
+        }
+
         // Stores a setting and puts it into effect straight away.
         public void Change(string key, string value)
         {
@@ -323,20 +383,16 @@ namespace OnkeyDesktopPet
                     RenderFrames();
                     break;
                 case "skin":
-                    if (WearSkin(Skin.Find(value)))
-                    {
-                        RenderFrames();
-                        Icon oldIcon = tray.Icon;
-                        tray.Icon = MakeTrayIcon();
-                        if (oldIcon != null) { Native.DestroyIcon(oldIcon.Handle); oldIcon.Dispose(); }
-                    }
-                    else Settings.Set("skin", Skin.Id);
+                    ChangeSkin(Skin.Find(value));
                     break;
                 case "sketchy":
                     foreach (PetForm pet in pets) pet.FramesChanged();
                     break;
                 case "opacity": case "layer": case "draggable": case "overFullScreen":
                     foreach (PetForm pet in pets) pet.ApplyAppearance();
+                    break;
+                case "aboveTaskbar":
+                    foreach (PetForm pet in pets) pet.RefreshArea();
                     break;
                 case "zone": case "chase":
                     foreach (PetForm pet in pets) { pet.RestFor(0); pet.PickTarget(); }
@@ -386,6 +442,8 @@ namespace OnkeyDesktopPet
             // in his layer now and then is enough to undo that (but not over the open tray menu).
             bool restack = ++tickCount % 15 == 0 && !tray.ContextMenuStrip.Visible && panel == null;
             bool desktop = Settings.Get("layer") == "desktop";
+            // About once a second, check whether the taskbar has hidden, shown or moved.
+            bool refreshArea = tickCount % 30 == 0;
             foreach (PetForm pet in pets.ToArray())
             {
                 // One Onkey going wrong mustn't stop the others.
@@ -397,6 +455,7 @@ namespace OnkeyDesktopPet
                     pet.Squash = squash;
                     pet.Present();
                     if (restack) { if (desktop) pet.SendToBottom(); else pet.BringToTop(); }
+                    if (refreshArea && !pet.Dragging) pet.RefreshArea();
                 }
                 catch (Exception ex) { Log.Error("Moving an Onkey", ex); }
             }
@@ -458,6 +517,12 @@ namespace OnkeyDesktopPet
             catch (Exception ex) { Log.Error("Following a screen change", ex); }
         }
 
+        // Where Onkeys can walk on the screen under this point.
+        public Rectangle AreaAt(Point point)
+        {
+            return ScreenArea.At(point, Settings.Bool("aboveTaskbar"));
+        }
+
         public void SavePosition()
         {
             if (pets.Count == 0) return;
@@ -514,7 +579,7 @@ namespace OnkeyDesktopPet
         // Gathers every Onkey onto the screen under the mouse, loosely around the middle.
         public void BringHere()
         {
-            Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Rectangle area = AreaAt(Cursor.Position);
             for (int i = 0; i < pets.Count; i++)
             {
                 double spread = i == 0 ? 0 : Math.Min(area.Width, area.Height) * 0.25;

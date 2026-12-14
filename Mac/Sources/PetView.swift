@@ -11,6 +11,9 @@ final class PetView: NSView {
     // His arms (drawn by the rig) behind his body, which bobs while he walks.
     private let arms = CALayer()
     private let body = CALayer()
+    // His body and face, which lean and stretch together as he moves.
+    private let torso = CALayer()
+    private var lean = 0.0, stretch = 1.0, pivot = CGPoint.zero
     private var bodyLift: CGFloat = 0
     private var baseY: CGFloat = 0
 
@@ -19,7 +22,8 @@ final class PetView: NSView {
         wantsLayer = true
         body.contentsGravity = .resize
         content.addSublayer(arms)
-        content.addSublayer(body)
+        content.addSublayer(torso)
+        torso.addSublayer(body)
         layer?.addSublayer(content)
         layout()
     }
@@ -32,6 +36,7 @@ final class PetView: NSView {
         content.transform = CATransform3DIdentity
         content.frame = bounds
         arms.frame = bounds
+        applyLean()
         body.frame = bounds.offsetBy(dx: 0, dy: bodyLift)
         setBase(baseY)
         CATransaction.commit()
@@ -46,6 +51,27 @@ final class PetView: NSView {
     func setBodyLift(_ lift: CGFloat) {
         bodyLift = lift
         body.frame = bounds.offsetBy(dx: 0, dy: lift)
+    }
+
+    // Tips his body (and face) by lean radians, clockwise on screen, and stretches it taller by
+    // stretch (narrowing to match), about pivot (view points).
+    func setLean(_ lean: Double, stretch: Double, pivot: CGPoint) {
+        if lean == self.lean && stretch == self.stretch && pivot == self.pivot { return }
+        self.lean = lean; self.stretch = stretch; self.pivot = pivot
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        applyLean()
+        CATransaction.commit()
+    }
+
+    private func applyLean() {
+        torso.transform = CATransform3DIdentity
+        torso.anchorPoint = CGPoint(x: bounds.width > 0 ? pivot.x / bounds.width : 0.5,
+                                    y: bounds.height > 0 ? pivot.y / bounds.height : 0)
+        torso.frame = bounds
+        // Layer y runs upward, so turns go the other way.
+        torso.transform = CATransform3DScale(CATransform3DMakeRotation(-CGFloat(lean), 0, 0, 1),
+                                             CGFloat(2 - stretch), CGFloat(stretch), 1)
     }
 
     // One set of layers per arm: the brown inside, its ink outline, the hair mark, and the hand.
@@ -135,7 +161,7 @@ final class PetView: NSView {
             let pupil = CALayer()
             pupil.contentsGravity = .resize
             pupil.minificationFilter = .trilinear
-            content.addSublayer(pupil)
+            torso.addSublayer(pupil)
             pupilLayers.append(pupil)
         }
         for (i, pupil) in pupilLayers.enumerated() where i < centers.count {
@@ -177,8 +203,8 @@ final class PetView: NSView {
             // The ink lines sit outside the clip so their tapered ends can meet the outline.
             ink.addSublayer(crease)
             ink.addSublayer(lash)
-            content.addSublayer(clip)
-            content.addSublayer(ink)
+            torso.addSublayer(clip)
+            torso.addSublayer(ink)
             lids.append((clip, skin, ink, lash, crease))
         }
         for (i, lid) in lids.enumerated() {
@@ -233,7 +259,7 @@ final class PetView: NSView {
             tongue.fillColor = CGColor(srgbRed: 0.78, green: 0.16, blue: 0.16, alpha: 1)
             hole.zPosition = 3
             hole.addSublayer(tongue)
-            content.addSublayer(hole)
+            torso.addSublayer(hole)
             mouth = (hole, tongue)
         }
         guard let mouth else { return }

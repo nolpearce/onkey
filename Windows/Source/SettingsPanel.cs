@@ -246,7 +246,12 @@ namespace OnkeyDesktopPet
                 double v = app.Settings.Number("speed");
                 return v < 30 ? "a slow stroll" : v < 60 ? "normal" : v < 120 ? "fast" : "zoomies!";
             });
+            Inline(moves, "Lively moves", Switch("lively"), delegate { return "he hauls himself along and climbs"; });
             Inline(moves, "Floppy arms", Switch("floppyArms"), delegate { return "they dangle when you carry him"; });
+            Inline(moves, "Stand on the taskbar", Switch("aboveTaskbar"), delegate
+            {
+                return app.Settings.Bool("aboveTaskbar") ? "only while it's showing" : "he walks over it instead";
+            });
             Full(moves, new SketchButton("Bring Onkey to this screen", delegate { app.BringHere(); }));
 
             Page sound = AddPage("Sound");
@@ -267,9 +272,16 @@ namespace OnkeyDesktopPet
             Full(sound, play);
 
             Page look = AddPage("Look");
-            string[] skins = new string[Skin.All.Length * 2];
-            for (int i = 0; i < Skin.All.Length; i++) { skins[i * 2] = Skin.All[i].Name; skins[i * 2 + 1] = Skin.All[i].Id; }
-            Stacked(look, "Skin", Choices("skin", skins), delegate { return app.Skin.Caption; });
+            // The panel is built afresh each time it opens, so this follows a skin being added.
+            string[] skins = Skin.HasCustom
+                ? new string[] { "Classic", "classic", "My skin", "custom", "Change mine", "add", "Template", "template" }
+                : new string[] { "Classic", "classic", "Add your own", "add", "Template", "template" };
+            Stacked(look, "Skin", new Chips(skins, delegate { return app.Skin.Id; }, delegate(string v)
+            {
+                if (v == "add") app.AddSkin();
+                else if (v == "template") app.OpenSkinTemplate();
+                else app.Change("skin", v);
+            }), delegate { return app.Skin.Caption; });
             // Re-rendering every frame is too slow to follow the mouse, so size waits for the drop.
             Stacked(look, "Size", NumberSlider("size", 0.4, 3, true), delegate { return Percent(app.Settings.Number("size")); });
             Stacked(look, "See-through", NumberSlider("opacity", 0.2, 1, false), delegate

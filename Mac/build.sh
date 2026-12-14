@@ -20,8 +20,6 @@ done
 lipo -create "$work/Onkey-arm64" "$work/Onkey-x86_64" -output "$app/Contents/MacOS/Onkey"
 mkdir -p "$app/Contents/Resources/Sounds"
 cp "$assets/Onkey.png" "$app/Contents/Resources/"
-mkdir -p "$app/Contents/Resources/Skins"
-cp "$assets"/Skins/*.png "$app/Contents/Resources/Skins/"
 cp "$assets/Sounds/oooo.wav" "$app/Contents/Resources/Sounds/"
 
 echo "Making icon..."

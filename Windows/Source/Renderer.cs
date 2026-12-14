@@ -106,9 +106,10 @@ namespace OnkeyDesktopPet
         public Color LidColor = Color.FromArgb(160, 84, 51);
         private static readonly Point[] EyeSeeds = { new Point(753, 525), new Point(1056, 512) };
 
-        // The skin says which pixels his eyelid colour comes from and where his arms come out.
+        // The skin says where his arms come out. Throws if its eyes can't be found.
         public OnkeyRenderer(string spritePath, Skin skin)
         {
+            float bodyLeft = skin.BodyLeft, bodyRight = skin.BodyRight;
             using (Image original = Image.FromFile(spritePath))
             using (Bitmap source = new Bitmap((int)SourceWidth, (int)SourceHeight, PixelFormat.Format32bppPArgb))
             using (Graphics g = Graphics.FromImage(source))
@@ -117,6 +118,7 @@ namespace OnkeyDesktopPet
             {
                 g.Clear(Color.Transparent);
                 g.DrawImage(original, 0, 0, source.Width, source.Height);
+                if (skin.MeasureBody) MeasureBody(source, out bodyLeft, out bodyRight);
                 left.AddPolygon(new PointF[] {
                     new PointF(0, 600), new PointF(330, 600),
                     new PointF(410, 722), new PointF(565, 722),
@@ -140,14 +142,14 @@ namespace OnkeyDesktopPet
                     h.DrawImageUnscaled(source, 0, 0);
                 }
             }
-            blankEyedHead = ErasePupils(head, skin.LidSample);
+            blankEyedHead = ErasePupils(head);
             // The body is the drawing minus each arm from just outside his sides.
             using (GraphicsPath armsPath = new GraphicsPath())
             using (Bitmap whole = new Bitmap((int)SourceWidth, (int)SourceHeight, PixelFormat.Format32bppPArgb))
             using (Bitmap wholeBlank = new Bitmap((int)SourceWidth, (int)SourceHeight, PixelFormat.Format32bppPArgb))
             {
-                armsPath.AddPolygon(ArmSpec.LeftCut(skin.BodyLeft));
-                armsPath.AddPolygon(ArmSpec.RightCut(skin.BodyRight));
+                armsPath.AddPolygon(ArmSpec.LeftCut(bodyLeft));
+                armsPath.AddPolygon(ArmSpec.RightCut(bodyRight));
                 using (Graphics g = Graphics.FromImage(whole))
                 {
                     g.Clear(Color.Transparent);
@@ -176,6 +178,24 @@ namespace OnkeyDesktopPet
                     }
                 }
             }
+        }
+
+        // How wide an added skin's body is just above his arms, where it's clear of both them and his
+        // ears. Kept between the classic body's sides and the green lines on the template.
+        private static void MeasureBody(Bitmap source, out float left, out float right)
+        {
+            byte[] px = Pixels.Read(source);
+            int w = source.Width, furthestLeft = 880, furthestRight = 880;
+            for (int y = 724; y <= 740; y += 4)
+            {
+                int l = 880, r = 880;
+                while (l > 470 && px[(y * w + l) * 4 + 3] > 100) l--;
+                while (r < 1330 && px[(y * w + r) * 4 + 3] > 100) r++;
+                furthestLeft = Math.Min(furthestLeft, l);
+                furthestRight = Math.Max(furthestRight, r);
+            }
+            left = Math.Min(606, Math.Max(470, furthestLeft - 6));
+            right = Math.Max(1150, Math.Min(1330, furthestRight + 6));
         }
 
         private static Bitmap CutAway(Bitmap source, GraphicsPath path)
@@ -207,7 +227,7 @@ namespace OnkeyDesktopPet
         // Flood-fills each pupil (and its grey anti-aliased rim) with white, stopping at
         // the white ring inside the eye outline, and keeps what was removed as ink so the
         // moving pupils keep their hand-drawn edges. Then finds the inside of each eye.
-        private Bitmap ErasePupils(Bitmap source, Rectangle lidSample)
+        private Bitmap ErasePupils(Bitmap source)
         {
             int w = source.Width, h = source.Height;
             byte[] px = Pixels.Read(source);
@@ -225,6 +245,12 @@ namespace OnkeyDesktopPet
                     return true;
                 }, xs, ys);
                 if (xs.Count < 1000) throw new InvalidDataException("Could not find Onkey's pupils in his picture.");
+                // One that reaches the edge of the search isn't ringed by white, so it's run into his face.
+                for (int i = 0; i < xs.Count; i++)
+                {
+                    int dx = xs[i] - EyeSeeds[e].X, dy = ys[i] - EyeSeeds[e].Y;
+                    if (dx * dx + dy * dy >= 73 * 73) throw new InvalidDataException("Onkey's pupils aren't ringed by white in his picture.");
+                }
                 Pupils[e] = new Cutout(xs, ys, alphas);
             }
             // With the pupils gone, each eye's inside is one light patch bounded by the dark
@@ -248,7 +274,8 @@ namespace OnkeyDesktopPet
                 if (xs.Count < 1000) throw new InvalidDataException("Could not find Onkey's eyes in his picture.");
                 EyeInteriors[e] = new Cutout(xs, ys, alphas);
             }
-            // Average skin colour in the patch (forehead above the left eye, on the classic skin).
+            // Average colour of a patch of forehead above the left eye.
+            Rectangle lidSample = new Rectangle(748, 405, 10, 10);
             int r = 0, gr = 0, b = 0, n = 0;
             for (int y = lidSample.Top; y < lidSample.Bottom; y++)
                 for (int x = lidSample.Left; x < lidSample.Right; x++)
@@ -317,6 +344,18 @@ namespace OnkeyDesktopPet
             g.ScaleTransform(s, s);
             g.TranslateTransform((CanvasWidth - PetWidth) / 2f, 26f - bounce);
             g.ScaleTransform(SpriteScale, SpriteScale);
+        }
+
+        // Canvas (pixels at scale s) transform tipping his body by lean radians and stretching it
+        // about ArmRig.Pivot, with the head's bounce.
+        public static void Lean(Graphics g, float s, float bounce, double lean, double stretch)
+        {
+            if (lean == 0 && stretch == 1) return;
+            PointF p = CanvasPoint(ArmRig.Pivot, bounce);
+            g.TranslateTransform(p.X * s, p.Y * s);
+            g.RotateTransform((float)(lean * 180 / Math.PI));
+            g.ScaleTransform((float)(2 - stretch), (float)stretch);
+            g.TranslateTransform(-p.X * s, -p.Y * s);
         }
 
         public static PointF CanvasPoint(PointF sprite, float bounce)

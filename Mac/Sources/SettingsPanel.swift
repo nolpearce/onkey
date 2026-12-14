@@ -101,7 +101,7 @@ final class SettingsPanel {
 final class SettingsModel: ObservableObject {
     unowned let app: OnkeyApp
     @Published var tab = 0
-    private var heads: [String: NSImage] = [:]
+    private var drawnHead: (skinChanges: Int, image: NSImage)?
 
     init(app: OnkeyApp) {
         self.app = app
@@ -109,9 +109,9 @@ final class SettingsModel: ObservableObject {
 
     // His head at the top of the panel, in the skin he's wearing.
     var head: NSImage {
-        if let head = heads[app.skin.id] { return head }
+        if let drawnHead, drawnHead.skinChanges == app.skinChanges { return drawnHead.image }
         let head = app.headImage(height: 40)
-        heads[app.skin.id] = head
+        drawnHead = (app.skinChanges, head)
         return head
     }
 
@@ -563,6 +563,7 @@ struct MovesPage: View {
             StackedRow(label: "Walking speed", caption: speed < 30 ? "a slow stroll" : speed < 60 ? "normal" : speed < 120 ? "fast" : "zoomies!") {
                 VineSlider("Walking speed", value: speed, range: 10...200, spoken: "\(Int(speed))") { model.set(Key.speed, $0.rounded()) }
             }
+            InlineRow(label: "Lively moves", caption: "he hauls himself along and climbs") { LeafSwitch(isOn: model.binding(Key.lively), label: "Lively moves") }
             InlineRow(label: "Floppy arms", caption: "they dangle when you carry him") { LeafSwitch(isOn: model.binding(Key.floppyArms), label: "Floppy arms") }
             SignButton(title: "Bring Onkey to this screen") { model.app.bringHere() }
         }
@@ -615,7 +616,16 @@ struct LookPage: View {
         let desktop = model.string(Key.layer) == "desktop"
         VStack(alignment: .leading, spacing: 8) {
             StackedRow(label: "Skin", caption: model.app.skin.caption) {
-                Chips(options: Skin.all.map { (name: $0.name, value: $0.id) }, selected: model.app.skin.id) { model.set(Key.skin, $0) }
+                let mine = Skin.hasCustom
+                Chips(options: [("Classic", "classic")] + (mine ? [("My skin", "custom")] : [])
+                        + [(mine ? "Change mine" : "Add your own", "add"), ("Template", "template")],
+                      selected: model.app.skin.id) {
+                    switch $0 {
+                    case "add": model.app.addSkin()
+                    case "template": model.app.openSkinTemplate()
+                    default: model.set(Key.skin, $0)
+                    }
+                }
             }
             StackedRow(label: "Size", caption: percent(model.number(Key.size))) {
                 // Re-rendering every frame is too slow to follow the mouse, so size waits for the drop.

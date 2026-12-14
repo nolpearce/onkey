@@ -24,7 +24,8 @@ SETTINGS PANEL (click the tray icon)
   Sound           on/off, how often, volume, and Say oooo now. His mouth
                   opens while he makes his sound. Windows plays one sound at
                   a time, so a new "oooo" cuts off the last one.
-  Look            skin (Classic or Pumpkin), size, how see-through he is,
+  Look            skin (Classic, or add your own picture drawn on
+                  the template), size, how see-through he is,
                   in front of windows or on the desktop behind them,
                   whether he stays over full-screen apps (videos, games),
                   eyes that watch your cursor, blinking
