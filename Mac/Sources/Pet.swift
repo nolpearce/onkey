@@ -118,11 +118,15 @@ final class Pet {
     func updateArms(dt: Double) {
         let prefs = app.prefs
         let changed = rig.update(dt: dt, origin: worldOrigin, carried: dragging, floppy: prefs.floppyArms,
-                                 sketchy: prefs.sketchy)
+                                 sketchy: prefs.sketchy, lively: prefs.lively)
         guard changed || armsStale else { return }
         armsStale = false
         shownBounce = CGFloat(rig.bounce)
         view.setBodyLift(shownBounce * size)
+        // His body (and face) lean and stretch as he goes.
+        let pivot = OnkeyRenderer.canvasPoint(ArmRig.pivot, bounce: shownBounce)
+        view.setLean(rig.lean, stretch: rig.stretch,
+                     pivot: CGPoint(x: pivot.x * size, y: (OnkeyRenderer.canvas.height - pivot.y) * size))
         let k = size * CGFloat(OnkeyRenderer.spriteScale)
         view.showArms(rig.shapes(sketchy: prefs.sketchy), poses: rig.poses, hands: app.renderer.hands,
                       map: OnkeyRenderer.spriteToView(size: size), pointsPerPixel: k, contentsScale: 1 / k)
@@ -195,13 +199,15 @@ final class Pet {
             present(app.idle)
             return
         }
-        let speed = app.prefs.speed * Double(size)
+        var speed = app.prefs.speed * Double(size)
+        speed *= rig.pace(dt: dt, remaining: distance, speed: speed)
         let step = min(distance, speed * dt)
         px += step * dx / distance
         py += step * dy / distance
         // His hands step as far as he goes, so he never looks like he's skating.
         let k = Double(size) * OnkeyRenderer.spriteScale
-        rig.walked(dx: step * dx / distance / k, distance: step / k)
+        // The rig's y runs down the screen, the window's up.
+        rig.walked(dx: step * dx / distance / k, dy: -step * dy / distance / k, distance: step / k)
         present(app.idle)
     }
 

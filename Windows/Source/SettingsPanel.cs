@@ -229,6 +229,7 @@ namespace OnkeyDesktopPet
                 double v = app.Settings.Number("speed");
                 return v < 30 ? "a slow stroll" : v < 60 ? "normal" : v < 120 ? "fast" : "zoomies!";
             });
+            Inline(moves, "Lively moves", Switch("lively"), delegate { return "he hauls himself along and climbs"; });
             Inline(moves, "Floppy arms", Switch("floppyArms"), delegate { return "they dangle when you carry him"; });
             Inline(moves, "Stand on the taskbar", Switch("aboveTaskbar"), delegate
             {
