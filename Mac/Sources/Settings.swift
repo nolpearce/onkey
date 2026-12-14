@@ -7,7 +7,7 @@ enum Key {
     static let watchCursor = "watchCursor", blink = "blink"
     static let count = "count", dance = "dance"
     static let checkUpdates = "checkUpdates"
-    static let floppyArms = "floppyArms", sketchy = "sketchy", lively = "lively"
+    static let floppyArms = "floppyArms", sketchy = "sketchy", lively = "lively", skin = "skin"
     static let savedX = "savedX", savedY = "savedY"
 }
 
