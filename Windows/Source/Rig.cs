@@ -506,6 +506,22 @@ namespace OnkeyDesktopPet
 
         public ArmShape[] Shapes(bool sketchy) { return Shapes(sketchy, ArmGeometry.Samples); }
 
+        // The middle of each arm from shoulder to wrist, for arms drawn from pictures.
+        public PointF[][] Centerlines(int samples)
+        {
+            PointF[][] lines = new PointF[2][];
+            for (int i = 0; i < 2; i++)
+            {
+                PointF r = Shoulder(ArmSpec.Both[i]);
+                double[] xs, ys;
+                double thin;
+                ArmGeometry.Centerline(ArmSpec.Both[i], r.X, r.Y, Poses[i], Lean, samples, out xs, out ys, out thin);
+                lines[i] = new PointF[xs.Length];
+                for (int j = 0; j < xs.Length; j++) lines[i][j] = new PointF((float)xs[j], (float)ys[j]);
+            }
+            return lines;
+        }
+
         public ArmShape[] Shapes(bool sketchy, int samples)
         {
             ArmShape[] shapes = new ArmShape[2];

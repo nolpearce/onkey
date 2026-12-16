@@ -12,7 +12,7 @@ if not exist "%csc%" (
 )
 "%csc%" /nologo /target:winexe /optimize+ /out:Onkey.exe /win32icon:Onkey.ico ^
     /r:System.Windows.Forms.dll /r:System.Drawing.dll ^
-    /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
+    /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Web.Extensions.dll ^
     Source\*.cs
 if errorlevel 1 exit /b 1
 echo Built Onkey.exe

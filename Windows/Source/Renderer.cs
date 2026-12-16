@@ -104,12 +104,30 @@ namespace OnkeyDesktopPet
         public readonly Cutout[] Pupils = new Cutout[2];
         public readonly Cutout[] EyeInteriors = new Cutout[2];
         public Color LidColor = Color.FromArgb(160, 84, 51);
-        private static readonly Point[] EyeSeeds = { new Point(753, 525), new Point(1056, 512) };
+        // Where each pupil is looked for and how far out; a skin from the builder says where its eyes are.
+        private readonly Point[] EyeSeeds = { new Point(753, 525), new Point(1056, 512) };
+        private readonly int[] EyeRadius = { 75, 75 };
+        // How his arms look: drawn in colours, or (for a skin from the builder) pictures bent along them.
+        public readonly ArmLook Arms;
+        // Where his mouth opens: the classic mouth moved, scaled and turned (see SkinExtras).
+        public readonly float MouthX = 900, MouthY = 696, MouthScale = 1, MouthAngle;
 
         // The skin says where his arms come out. Throws if its eyes can't be found.
         public OnkeyRenderer(string spritePath, Skin skin)
         {
             float bodyLeft = skin.BodyLeft, bodyRight = skin.BodyRight;
+            SkinExtras extras = skin.Extras;
+            Arms = extras != null ? extras.Arms : new ArmLook();
+            if (extras != null)
+            {
+                if (extras.Eyes != null)
+                    for (int e = 0; e < 2; e++)
+                    {
+                        EyeSeeds[e] = new Point((int)Math.Round(extras.Eyes[e].X), (int)Math.Round(extras.Eyes[e].Y));
+                        EyeRadius[e] = Math.Max(10, extras.EyeRadius[e]);
+                    }
+                MouthX = extras.MouthX; MouthY = extras.MouthY; MouthScale = extras.MouthScale; MouthAngle = extras.MouthAngle;
+            }
             using (Image original = Image.FromFile(spritePath))
             using (Bitmap source = new Bitmap((int)SourceWidth, (int)SourceHeight, PixelFormat.Format32bppPArgb))
             using (Graphics g = Graphics.FromImage(source))
@@ -143,6 +161,7 @@ namespace OnkeyDesktopPet
                 }
             }
             blankEyedHead = ErasePupils(head);
+            if (extras != null && extras.LidColor.HasValue) LidColor = extras.LidColor.Value;
             // The body is the drawing minus each arm from just outside his sides.
             using (GraphicsPath armsPath = new GraphicsPath())
             using (Bitmap whole = new Bitmap((int)SourceWidth, (int)SourceHeight, PixelFormat.Format32bppPArgb))
@@ -235,7 +254,7 @@ namespace OnkeyDesktopPet
             {
                 List<int> xs = new List<int>(), ys = new List<int>();
                 List<byte> alphas = new List<byte>();
-                Flood(w, h, EyeSeeds[e], 75, delegate(int i)
+                Flood(w, h, EyeSeeds[e], EyeRadius[e], delegate(int i)
                 {
                     int a = px[i + 3], m = Math.Max(px[i], Math.Max(px[i + 1], px[i + 2]));
                     if (a <= 100 || m >= 200) return false;
@@ -249,7 +268,7 @@ namespace OnkeyDesktopPet
                 for (int i = 0; i < xs.Count; i++)
                 {
                     int dx = xs[i] - EyeSeeds[e].X, dy = ys[i] - EyeSeeds[e].Y;
-                    if (dx * dx + dy * dy >= 73 * 73) throw new InvalidDataException("Onkey's pupils aren't ringed by white in his picture.");
+                    if (dx * dx + dy * dy >= (EyeRadius[e] - 2) * (EyeRadius[e] - 2)) throw new InvalidDataException("Onkey's pupils aren't ringed by white in his picture.");
                 }
                 Pupils[e] = new Cutout(xs, ys, alphas);
             }
@@ -259,7 +278,7 @@ namespace OnkeyDesktopPet
             {
                 List<int> xs = new List<int>(), ys = new List<int>();
                 List<byte> alphas = new List<byte>();
-                Flood(w, h, EyeSeeds[e], 85, delegate(int i)
+                Flood(w, h, EyeSeeds[e], EyeRadius[e] + 10, delegate(int i)
                 {
                     int a = px[i + 3];
                     if (a <= 100) return false;
@@ -275,7 +294,7 @@ namespace OnkeyDesktopPet
                 EyeInteriors[e] = new Cutout(xs, ys, alphas);
             }
             // Average colour of a patch of forehead above the left eye.
-            Rectangle lidSample = new Rectangle(748, 405, 10, 10);
+            Rectangle lidSample = Rectangle.Intersect(new Rectangle(EyeSeeds[0].X - 5, EyeSeeds[0].Y - 120, 10, 10), new Rectangle(0, 0, w, h));
             int r = 0, gr = 0, b = 0, n = 0;
             for (int y = lidSample.Top; y < lidSample.Bottom; y++)
                 for (int x = lidSample.Left; x < lidSample.Right; x++)
@@ -392,24 +411,30 @@ namespace OnkeyDesktopPet
             return result;
         }
 
-        private static readonly Color ArmColor = Color.FromArgb(164, 85, 49);
-        private static readonly Color InkColor = Color.FromArgb(24, 9, 4);
-        private static readonly Color MarkColor = Color.FromArgb(115, 40, 5);
+        public const int StripCount = 24;
 
         // Draws the rig's arms, in sprite pixels (g already set up with ToSprite at scale s).
-        public void DrawArms(Graphics g, float s, ArmShape[] shapes, ArmPose[] poses)
+        // centerlines is only needed for arms drawn from pictures.
+        public void DrawArms(Graphics g, float s, ArmShape[] shapes, ArmPose[] poses) { DrawArms(g, s, shapes, null, poses); }
+
+        public void DrawArms(Graphics g, float s, ArmShape[] shapes, PointF[][] centerlines, ArmPose[] poses)
         {
             Prepare(s);
-            using (Brush fill = new SolidBrush(ArmColor))
-            using (Brush ink = new SolidBrush(InkColor))
-            using (Pen mark = new Pen(MarkColor, 7))
+            using (Brush fill = new SolidBrush(Arms.Fill))
+            using (Brush ink = new SolidBrush(Arms.Ink))
+            using (Pen mark = new Pen(Arms.Mark, 7))
             {
                 mark.StartCap = LineCap.Round; mark.EndCap = LineCap.Round;
                 for (int i = 0; i < shapes.Length; i++)
                 {
-                    g.FillPolygon(fill, shapes[i].Fill);
-                    foreach (PointF[] line in shapes[i].Ink) g.FillPolygon(ink, line);
-                    g.DrawLine(mark, shapes[i].MarkFrom, shapes[i].MarkTo);
+                    if (Arms.Pictures[i] != null && centerlines != null)
+                        LayStrips(g, Arms.Pictures[i], centerlines[i], ArmSpec.Both[i].Out, Arms.Thickness[i]);
+                    else
+                    {
+                        g.FillPolygon(fill, shapes[i].Fill);
+                        foreach (PointF[] line in shapes[i].Ink) g.FillPolygon(ink, line);
+                        g.DrawLine(mark, shapes[i].MarkFrom, shapes[i].MarkTo);
+                    }
                     // The hand turns about the wrist, from how it lies in the drawing.
                     ArmSpec spec = ArmSpec.Both[i];
                     GraphicsState state = g.Save();
@@ -419,6 +444,39 @@ namespace OnkeyDesktopPet
                     DrawLayer(g, scaledHands[i], preparedK);
                     g.Restore(state);
                 }
+            }
+        }
+
+        // Lays an arm's picture along its middle line: the picture is cut into equal strips from shoulder
+        // to wrist, and each strip sits on its stretch of the line, turned to follow it, so the picture
+        // bends with the arm. It runs on a little under the hand so no gap opens at the wrist. The left
+        // arm's picture is mirrored, so both pictures are drawn the same way round.
+        private static void LayStrips(Graphics g, Bitmap picture, PointF[] p, double outward, float thickness)
+        {
+            if (p == null || p.Length < 2) return;
+            float[] s = new float[p.Length];
+            for (int i = 1; i < p.Length; i++)
+                s[i] = s[i - 1] + (float)Math.Sqrt((p[i].X - p[i - 1].X) * (p[i].X - p[i - 1].X) + (p[i].Y - p[i - 1].Y) * (p[i].Y - p[i - 1].Y));
+            float total = s[p.Length - 1], length = total + 12;
+            if (total <= 0) return;
+            float slice = (float)picture.Width / StripCount;
+            for (int j = 0; j < StripCount; j++)
+            {
+                float from = length * j / StripCount, to = length * (j + 1) / StripCount, d = (from + to) / 2;
+                int k = 1;
+                while (k < p.Length - 1 && s[k] < d) k++;
+                PointF a = p[k - 1], b = p[k];
+                float seg = Math.Max(1e-6f, s[k] - s[k - 1]), u = (d - s[k - 1]) / seg;   // Past the wrist this carries on straight.
+                GraphicsState state = g.Save();
+                g.TranslateTransform(a.X + (b.X - a.X) * u, a.Y + (b.Y - a.Y) * u);
+                g.RotateTransform((float)(Math.Atan2(b.Y - a.Y, b.X - a.X) * 180 / Math.PI));
+                if (outward < 0) g.ScaleTransform(1, -1);
+                // A hair wider than its stretch, so no seams show between strips. Each strip's edges
+                // blend with the next slice of the same picture, so they join up.
+                float w = to - from + 1.5f;
+                g.DrawImage(picture, new RectangleF(-w / 2, -thickness / 2, w, thickness),
+                            new RectangleF(slice * j, 0, slice, picture.Height), GraphicsUnit.Pixel);
+                g.Restore(state);
             }
         }
 

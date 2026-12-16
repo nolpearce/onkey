@@ -401,7 +401,8 @@ namespace OnkeyDesktopPet
                 // His arms go behind his body, which bobs up while his hands stay planted.
                 GraphicsState unlifted = g.Save();
                 OnkeyRenderer.ToSprite(g, PixelScale, 0);
-                app.Renderer.DrawArms(g, PixelScale, rig.Shapes(app.Settings.Bool("sketchy"), ArmGeometry.SamplesFor(quality)), rig.Poses);
+                int samples = ArmGeometry.SamplesFor(quality);
+                app.Renderer.DrawArms(g, PixelScale, rig.Shapes(app.Settings.Bool("sketchy"), samples), rig.Centerlines(samples), rig.Poses);
                 g.Restore(unlifted);
                 // His body (and face) lean and stretch as he goes.
                 OnkeyRenderer.Lean(g, PixelScale, currentBounce, rig.Lean, rig.Stretch);
@@ -430,7 +431,8 @@ namespace OnkeyDesktopPet
                                                             p.Rect.Width * k, p.Rect.Height * k));
                     }
                 for (int i = 0; i < 2; i++) Features.DrawLid(g, app.Renderer.EyeInteriors[i], Closure(i), app.Renderer.LidColor, i);
-                if (app.Skin.Mouth) Features.DrawMouth(g, (float)mouthOpen);
+                if (app.Skin.Mouth)
+                    Features.DrawMouth(g, (float)mouthOpen, app.Renderer.MouthX, app.Renderer.MouthY, app.Renderer.MouthScale, app.Renderer.MouthAngle);
             }
             surface.Show(Handle, x, y, alpha);
             shownFrame = current; shownAlpha = alpha; shownX = x; shownY = y;
