@@ -89,6 +89,7 @@ namespace OnkeyDesktopPet
             for (int i = 0; i < length; i++)
             {
                 double x = samples[i];
+                if (double.IsNaN(x) || double.IsInfinity(x)) x = 0;   // A glitching audio driver must not poison the filters.
                 ring[ringWrite] = x;
                 ringWrite = (ringWrite + 1) % ring.Length;
                 double y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
@@ -258,10 +259,14 @@ namespace OnkeyDesktopPet
             // and noise or notes played at random under 0.1. It takes 0.38 to start dancing but
             // only dropping under 0.2 to stop, so quieter passages don't interrupt a song.
             double confidence = scores[bestLag];
-            // Parabolic fit between neighbouring lags for a fractional period.
+            // Parabolic fit between neighbouring lags for a fractional period. Only where the
+            // best lag really is a peak: the ~120 BPM nudge can pick a lag on a slope (speech,
+            // noise), and the fit there can shoot hundreds of lags away, even below zero (the
+            // Mac crash in issues #21 and #25; here it silently lost the beat).
             double l = scores[bestLag - 1], c = scores[bestLag], rr = scores[bestLag + 1];
             double denom = l - 2 * c + rr;
-            double refined = bestLag + (denom < 0 ? 0.5 * (l - rr) / denom : 0);
+            double refined = bestLag;
+            if (c >= l && c >= rr && denom < 0) refined += Math.Min(0.5, Math.Max(-0.5, 0.5 * (l - rr) / denom));
             if (Math.Abs(refined - periodHops) / periodHops < 0.1)
             {
                 periodHops = 0.7 * periodHops + 0.3 * refined;
@@ -278,6 +283,8 @@ namespace OnkeyDesktopPet
                 candidateHops = refined; candidateWins = 1;
                 if (!active) periodHops = refined;
             }
+            if (double.IsNaN(periodHops) || double.IsInfinity(periodHops)) periodHops = 50;
+            periodHops = Math.Min(MaxLag, Math.Max(MinLag, periodHops));
 
             // Phase: the offset where onsets one, two, three... beats back are strongest. The bands
             // count by the same weights as for the tempo, plus the bass thumps as an anchor for

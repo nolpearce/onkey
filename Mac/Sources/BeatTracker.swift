@@ -78,7 +78,8 @@ final class BeatTracker {
     func process(_ samples: UnsafeBufferPointer<Float>, endingAt time: Double) {
         let n = samples.count
         for i in 0..<n {
-            let x = Double(samples[i])
+            let raw = Double(samples[i])
+            let x = raw.isFinite ? raw : 0   // A glitching audio driver must not poison the filters.
             ring[ringWrite] = x
             ringWrite = (ringWrite + 1) % ring.count
             let y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
@@ -214,10 +215,14 @@ final class BeatTracker {
         // and noise or notes played at random under 0.1. It takes 0.38 to start dancing but only
         // dropping under 0.2 to stop, so quieter passages don't interrupt a song.
         let confidence = scores[bestLag]
-        // Parabolic fit between neighbouring lags for a fractional period.
+        // Parabolic fit between neighbouring lags for a fractional period. Only where the best
+        // lag really is a peak: the ~120 BPM nudge can pick a lag on a slope (speech, noise),
+        // and the fit there can shoot hundreds of lags away, even below zero, which crashed
+        // the phase search below (issues #21 and #25).
         let l = scores[bestLag - 1], c = scores[bestLag], r = scores[bestLag + 1]
         let denom = l - 2 * c + r
-        let refined = Double(bestLag) + (denom < 0 ? 0.5 * (l - r) / denom : 0)
+        var refined = Double(bestLag)
+        if c >= l && c >= r && denom < 0 { refined += min(0.5, max(-0.5, 0.5 * (l - r) / denom)) }
         if abs(refined - periodHops) / periodHops < 0.1 {
             periodHops = 0.7 * periodHops + 0.3 * refined
             candidateWins = 0
@@ -229,6 +234,8 @@ final class BeatTracker {
             candidateHops = refined; candidateWins = 1
             if !active { periodHops = refined }
         }
+        if !periodHops.isFinite { periodHops = 50 }
+        periodHops = min(Double(Self.maxLag), max(Double(Self.minLag), periodHops))
 
         // Phase: the offset where onsets one, two, three... beats back are strongest. The bands
         // count by the same weights as for the tempo, plus the bass thumps as an anchor for
