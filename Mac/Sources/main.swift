@@ -87,7 +87,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--export"), i + 1 < CommandLine
         view.setBodyLift(CGFloat(rig.bounce) * 2)
         let pivot = OnkeyRenderer.canvasPoint(ArmRig.pivot, bounce: CGFloat(rig.bounce))
         view.setLean(rig.lean, stretch: rig.stretch, pivot: CGPoint(x: pivot.x * 2, y: (OnkeyRenderer.canvas.height - pivot.y) * 2))
-        view.showArms(rig.shapes(sketchy: true), poses: rig.poses, hands: r.hands, map: OnkeyRenderer.spriteToView(size: 2),
+        view.showArms(rig.shapes(sketchy: true), poses: rig.poses, hands: r.hands, smooth: true, map: OnkeyRenderer.spriteToView(size: 2),
                       pointsPerPixel: k2, contentsScale: 1 / k2)
         let size = view.bounds.size
         let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,

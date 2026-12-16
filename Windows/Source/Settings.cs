@@ -28,13 +28,16 @@ namespace OnkeyDesktopPet
             path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Onkey", "settings.txt");
             string[] defaults = {
                 "zone=anywhere", "chase=5", "speed=42", "soundOn=true", "soundGap=90", "volume=1",
-                "size=1", "opacity=1", "layer=above", "overFullScreen=false", "draggable=false", "watchCursor=true", "blink=true", "count=1", "dance=false", "checkUpdates=true", "floppyArms=true", "aboveTaskbar=true", "sketchy=true", "lively=true", "skin=classic" };
+                "size=1", "opacity=1", "layer=above", "overFullScreen=false", "draggable=false", "watchCursor=true", "blink=true", "count=1", "dance=false", "checkUpdates=true", "floppyArms=true", "aboveTaskbar=true", "sketchy=true", "lively=true",
+                "fps=30", "quality=high", "skin=classic" };
             foreach (string line in defaults) Parse(line);
             try { if (File.Exists(path)) foreach (string line in File.ReadAllLines(path)) Parse(line); }
             catch (Exception ex) { Log.Error("Reading settings", ex); /* Unreadable settings just mean the defaults. */ }
             // A damaged or hand-edited file mustn't make him zero pixels big or a thousand strong.
             Limit("size", 0.4, 3, 1); Limit("opacity", 0.2, 1, 1); Limit("speed", 10, 200, 42);
             Limit("volume", 0.05, 1, 1); Limit("soundGap", 10, 600, 90); Limit("count", 1, 20, 1); Limit("chase", 0, 5, 5);
+            Limit("fps", 10, 120, 30);
+            if (Get("quality") != "low" && Get("quality") != "medium") Store("quality", "high");
         }
 
         private void Limit(string key, double min, double max, double fallback)

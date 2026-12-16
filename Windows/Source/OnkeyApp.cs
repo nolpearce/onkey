@@ -36,7 +36,8 @@ namespace OnkeyDesktopPet
         public double Clock;
         public bool Paused;
 
-        private readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+        // Runs his frames at the "fps" setting, even while he's being dragged.
+        private FramePacer pacer;
         private readonly NotifyIcon tray = new NotifyIcon();
         private readonly string assetFolder, appFolder;
         private readonly List<PetForm> pets = new List<PetForm>();
@@ -137,9 +138,7 @@ namespace OnkeyDesktopPet
             }
             SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
             lastTick = Wall.Elapsed.TotalSeconds;
-            timer.Interval = 33;
-            timer.Tick += delegate { Tick(); };
-            timer.Start();
+            pacer = new FramePacer(Tick, Settings.Number("fps"));
             Log.Info("Onkey is up: " + pets.Count + " on screen, sound " + (Sound != null ? "loaded" : "missing")
                 + ", " + Screen.AllScreens.Length + " screen(s) at " + Math.Round(dpi * 100) + "% scale");
         }
@@ -385,7 +384,10 @@ namespace OnkeyDesktopPet
                 case "skin":
                     ChangeSkin(Skin.Find(value));
                     break;
-                case "sketchy":
+                case "fps":
+                    if (pacer != null) pacer.Fps = Settings.Number("fps");
+                    break;
+                case "sketchy": case "quality":
                     foreach (PetForm pet in pets) pet.FramesChanged();
                     break;
                 case "opacity": case "layer": case "draggable": case "overFullScreen":
@@ -432,6 +434,7 @@ namespace OnkeyDesktopPet
 
         private void Tick()
         {
+            if (exiting) return;
             double now = Wall.Elapsed.TotalSeconds;
             double dt = Math.Min(0.08, Math.Max(0, now - lastTick));
             lastTick = now;
@@ -678,7 +681,7 @@ namespace OnkeyDesktopPet
             exiting = true;
             Log.Info("Exiting");
             Safely("saving his position", SavePosition);
-            Safely("stopping the clock", delegate { timer.Stop(); timer.Dispose(); });
+            Safely("stopping the clock", delegate { if (pacer != null) pacer.Dispose(); });
             Safely("closing the panel", delegate { if (panel != null) panel.Close(); });
             Safely("unhooking screen changes", delegate { SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; });
             foreach (PetForm pet in pets.ToArray()) Safely("closing an Onkey", pet.Close);
