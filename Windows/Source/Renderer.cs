@@ -106,8 +106,10 @@ namespace OnkeyDesktopPet
         public Color LidColor = Color.FromArgb(160, 84, 51);
         private static readonly Point[] EyeSeeds = { new Point(753, 525), new Point(1056, 512) };
 
-        public OnkeyRenderer(string spritePath)
+        // The skin says where his arms come out. Throws if its eyes can't be found.
+        public OnkeyRenderer(string spritePath, Skin skin)
         {
+            float bodyLeft = skin.BodyLeft, bodyRight = skin.BodyRight;
             using (Image original = Image.FromFile(spritePath))
             using (Bitmap source = new Bitmap((int)SourceWidth, (int)SourceHeight, PixelFormat.Format32bppPArgb))
             using (Graphics g = Graphics.FromImage(source))
@@ -116,6 +118,7 @@ namespace OnkeyDesktopPet
             {
                 g.Clear(Color.Transparent);
                 g.DrawImage(original, 0, 0, source.Width, source.Height);
+                if (skin.MeasureBody) MeasureBody(source, out bodyLeft, out bodyRight);
                 left.AddPolygon(new PointF[] {
                     new PointF(0, 600), new PointF(330, 600),
                     new PointF(410, 722), new PointF(565, 722),
@@ -145,8 +148,8 @@ namespace OnkeyDesktopPet
             using (Bitmap whole = new Bitmap((int)SourceWidth, (int)SourceHeight, PixelFormat.Format32bppPArgb))
             using (Bitmap wholeBlank = new Bitmap((int)SourceWidth, (int)SourceHeight, PixelFormat.Format32bppPArgb))
             {
-                armsPath.AddPolygon(ArmSpec.LeftCut);
-                armsPath.AddPolygon(ArmSpec.RightCut);
+                armsPath.AddPolygon(ArmSpec.LeftCut(bodyLeft));
+                armsPath.AddPolygon(ArmSpec.RightCut(bodyRight));
                 using (Graphics g = Graphics.FromImage(whole))
                 {
                     g.Clear(Color.Transparent);
@@ -175,6 +178,24 @@ namespace OnkeyDesktopPet
                     }
                 }
             }
+        }
+
+        // How wide an added skin's body is just above his arms, where it's clear of both them and his
+        // ears. Kept between the classic body's sides and the green lines on the template.
+        private static void MeasureBody(Bitmap source, out float left, out float right)
+        {
+            byte[] px = Pixels.Read(source);
+            int w = source.Width, furthestLeft = 880, furthestRight = 880;
+            for (int y = 724; y <= 740; y += 4)
+            {
+                int l = 880, r = 880;
+                while (l > 470 && px[(y * w + l) * 4 + 3] > 100) l--;
+                while (r < 1330 && px[(y * w + r) * 4 + 3] > 100) r++;
+                furthestLeft = Math.Min(furthestLeft, l);
+                furthestRight = Math.Max(furthestRight, r);
+            }
+            left = Math.Min(606, Math.Max(470, furthestLeft - 6));
+            right = Math.Max(1150, Math.Min(1330, furthestRight + 6));
         }
 
         private static Bitmap CutAway(Bitmap source, GraphicsPath path)
@@ -223,7 +244,13 @@ namespace OnkeyDesktopPet
                     px[i] = px[i + 1] = px[i + 2] = (byte)a;   // Premultiplied white.
                     return true;
                 }, xs, ys);
-                if (xs.Count < 1000) throw new InvalidDataException("Could not find Onkey's pupils in Onkey.png.");
+                if (xs.Count < 1000) throw new InvalidDataException("Could not find Onkey's pupils in his picture.");
+                // One that reaches the edge of the search isn't ringed by white, so it's run into his face.
+                for (int i = 0; i < xs.Count; i++)
+                {
+                    int dx = xs[i] - EyeSeeds[e].X, dy = ys[i] - EyeSeeds[e].Y;
+                    if (dx * dx + dy * dy >= 73 * 73) throw new InvalidDataException("Onkey's pupils aren't ringed by white in his picture.");
+                }
                 Pupils[e] = new Cutout(xs, ys, alphas);
             }
             // With the pupils gone, each eye's inside is one light patch bounded by the dark
@@ -244,13 +271,14 @@ namespace OnkeyDesktopPet
                     alphas.Add((byte)Math.Min(255, (lightness - 60) * 255 / 50));
                     return true;
                 }, xs, ys);
-                if (xs.Count < 1000) throw new InvalidDataException("Could not find Onkey's eyes in Onkey.png.");
+                if (xs.Count < 1000) throw new InvalidDataException("Could not find Onkey's eyes in his picture.");
                 EyeInteriors[e] = new Cutout(xs, ys, alphas);
             }
-            // Average skin colour in a patch of forehead above the left eye.
+            // Average colour of a patch of forehead above the left eye.
+            Rectangle lidSample = new Rectangle(748, 405, 10, 10);
             int r = 0, gr = 0, b = 0, n = 0;
-            for (int y = 405; y < 415; y++)
-                for (int x = 748; x < 758; x++)
+            for (int y = lidSample.Top; y < lidSample.Bottom; y++)
+                for (int x = lidSample.Left; x < lidSample.Right; x++)
                 {
                     int i = (y * w + x) * 4;
                     if (px[i + 3] <= 250) continue;

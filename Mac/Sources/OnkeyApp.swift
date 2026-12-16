@@ -1,10 +1,14 @@
 import AppKit
 import AVFoundation
 import ServiceManagement
+import UniformTypeIdentifiers
 
 final class OnkeyApp: NSObject, NSApplicationDelegate {
     let defaults = UserDefaults.standard
+    // Draws him in the skin he's wearing; replaced when the skin changes.
     private(set) var renderer: OnkeyRenderer!
+    private(set) var skin: Skin!
+    private(set) var skinChanges = 0   // Goes up each time he changes, even to a new picture for the same skin.
     private var statusItem: NSStatusItem!
     private var pauseItem: NSMenuItem!
     private var updateItem: NSMenuItem!
@@ -48,15 +52,16 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
             Key.soundOn: true, Key.soundGap: 90.0, Key.volume: 1.0,
             Key.size: 1.0, Key.opacity: 1.0, Key.layer: "above", Key.overFullScreen: true, Key.draggable: false, Key.watchCursor: true, Key.blink: true,
             Key.count: 1, Key.dance: false, Key.checkUpdates: true, Key.floppyArms: true, Key.sketchy: true, Key.lively: true,
-            Key.fps: 30, Key.quality: "high",
+            Key.fps: 30, Key.quality: "high", Key.skin: "classic",
         ])
         prefs = Prefs(defaults)
         let folder = Self.assetFolder()
-        guard let r = OnkeyRenderer(spriteURL: folder.appendingPathComponent("Onkey.png")) else {
+        if !wear(Skin.find(defaults.string(forKey: Key.skin), in: folder)), !wear(Skin.classic(in: folder)) {
             fail("Could not load Onkey.png from \(folder.path).")
             return
         }
-        renderer = r
+        // A skin that's gone or won't load leaves him classic; saying so means choosing it again retries it.
+        if defaults.string(forKey: Key.skin) != skin.id { defaults.set(skin.id, forKey: Key.skin) }
         let soundURL = folder.appendingPathComponent("Sounds/oooo.wav")
         baseSound = NSSound(contentsOf: soundURL, byReference: false)
         if baseSound == nil { Log.warn("Couldn't load his sound from \(soundURL.path)") }
@@ -148,6 +153,19 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
     }
 
     // MARK: Frames
+
+    // Loads a skin's picture and draws him in it from now on. A missing or broken picture
+    // leaves him as he was.
+    @discardableResult private func wear(_ skin: Skin) -> Bool {
+        guard let r = OnkeyRenderer(skin: skin) else {
+            Log.warn("Couldn't load the \(skin.id) skin from \(skin.url.path)")
+            return false
+        }
+        renderer = r
+        self.skin = skin
+        skinChanges += 1
+        return true
+    }
 
     private func renderFrames() {
         pixelScale = size * (pets.first?.window.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
@@ -258,6 +276,8 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
         case Key.size:
             renderFrames()
             pets.forEach { $0.resize(from: oldWindowSize) }
+        case Key.skin:
+            changeSkin(to: Skin.find(value as? String, in: Self.assetFolder()))
         case Key.sketchy, Key.quality:
             pets.forEach { $0.framesChanged() }
         case Key.fps:
@@ -280,6 +300,42 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
         }
         refreshMenu()
     }
+
+    private func changeSkin(to new: Skin) {
+        if wear(new) {
+            renderFrames()
+            pets.forEach { $0.framesChanged(); $0.updateFace(dt: 1) }
+            statusItem.button?.image = menuIcon()
+        }
+        defaults.set(skin.id, forKey: Key.skin)
+    }
+
+    // Asks for a picture to wear, checks it, keeps a copy and puts it on him.
+    func addSkin() {
+        settingsPanel?.close()
+        NSApp.activate(ignoringOtherApps: true)
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.png]
+        picker.message = "Choose a skin for Onkey: a 1774 x 887 PNG drawn on the skin template."
+        picker.prompt = "Wear it"
+        guard picker.runModal() == .OK, let picture = picker.url else { return }
+        do {
+            try Skin.add(picture)
+            changeSkin(to: .custom())
+            refreshMenu()
+            showSettings()
+        } catch {
+            Log.error("Adding a skin", error)
+            let alert = NSAlert()
+            alert.messageText = "Onkey can't wear that one"
+            alert.informativeText = error.localizedDescription
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Get the template")
+            if alert.runModal() == .alertSecondButtonReturn { openSkinTemplate() }
+        }
+    }
+
+    func openSkinTemplate() { NSWorkspace.shared.open(Skin.template) }
 
     private func refreshMenu() {
         for i in optionItems {

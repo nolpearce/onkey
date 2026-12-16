@@ -61,9 +61,9 @@ final class OnkeyRenderer {
     let eyeInteriors: [Cutout]
     let lidColor: CGColor
 
-    init?(spriteURL: URL) {
-        guard let src = CGImageSourceCreateWithURL(spriteURL as CFURL, nil),
-              let sprite = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+    // Fails if the skin's picture won't load or its eyes can't be found.
+    init?(skin: Skin) {
+        guard let sprite = Self.load(skin.url), let sides = skin.body ?? Self.bodySides(sprite) else { return nil }
         let left = CGMutablePath()
         left.addLines(between: [CGPoint(x: 0, y: 600), CGPoint(x: 330, y: 600),
                                 CGPoint(x: 410, y: 722), CGPoint(x: 565, y: 722),
@@ -90,8 +90,8 @@ final class OnkeyRenderer {
         // The body is the drawing minus each arm from just outside his sides.
         let bodyPath = CGMutablePath()
         bodyPath.addRect(CGRect(origin: .zero, size: Self.source))
-        bodyPath.addLines(between: ArmSpec.leftCut); bodyPath.closeSubpath()
-        bodyPath.addLines(between: ArmSpec.rightCut); bodyPath.closeSubpath()
+        bodyPath.addLines(between: ArmSpec.leftCut(sides.left)); bodyPath.closeSubpath()
+        bodyPath.addLines(between: ArmSpec.rightCut(sides.right)); bodyPath.closeSubpath()
         guard let wholeBlank = Self.compose([blankEyedHead, l, r]),
               let b = Self.cut(sprite, bodyPath, evenOdd: true),
               let bb = Self.cut(wholeBlank, bodyPath, evenOdd: true) else { return nil }
@@ -107,6 +107,36 @@ final class OnkeyRenderer {
             hands.append(hand)
         }
         self.hands = hands
+    }
+
+    private static func load(_ url: URL) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, nil)
+    }
+
+    // Whether both top corners are see-through, as they are unless a skin was saved with a background.
+    static func hasClearCorners(_ url: URL) -> Bool {
+        guard let sprite = load(url), let ctx = flippedContext(width: Int(source.width), height: Int(source.height)) else { return false }
+        drawUpright(ctx, sprite, in: CGRect(origin: .zero, size: source))
+        guard let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+        return [10, Int(source.width) - 11].allSatisfy { data[10 * ctx.bytesPerRow + $0 * 4 + 3] < 100 }
+    }
+
+    // How wide an added skin's body is just above his arms, where it's clear of both them and his
+    // ears. Kept between the classic body's sides and the green lines on the template.
+    private static func bodySides(_ sprite: CGImage) -> (left: CGFloat, right: CGFloat)? {
+        guard let ctx = flippedContext(width: Int(source.width), height: Int(source.height)) else { return nil }
+        drawUpright(ctx, sprite, in: CGRect(origin: .zero, size: source))
+        guard let data = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        var left = 880, right = 880
+        for y in stride(from: 724, through: 740, by: 4) {
+            let row = data + y * ctx.bytesPerRow
+            var l = 880, r = 880
+            while l > 470, row[l * 4 + 3] > 100 { l -= 1 }
+            while r < 1330, row[r * 4 + 3] > 100 { r += 1 }
+            left = min(left, l); right = max(right, r)
+        }
+        return (CGFloat(min(606, max(470, left - 6))), CGFloat(max(1150, min(1330, right + 6))))
     }
 
     private static func compose(_ layers: [CGImage]) -> CGImage? {
@@ -169,7 +199,9 @@ final class OnkeyRenderer {
                 p[0] = p[3]; p[1] = p[3]; p[2] = p[3]   // Premultiplied white.
                 stack.append(contentsOf: [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)])
             }
-            guard ink.count > 1000, let art = Cutout(ink: ink) else { return nil }
+            // One that reaches the edge of the search isn't ringed by white, so it's run into his face.
+            let ringed = !ink.contains { ($0.x - seed.0) * ($0.x - seed.0) + ($0.y - seed.1) * ($0.y - seed.1) >= 73 * 73 }
+            guard ink.count > 1000, ringed, let art = Cutout(ink: ink) else { return nil }
             pupils.append(art)
         }
         // With the pupils gone, each eye's inside is one light patch bounded by the dark
@@ -195,9 +227,10 @@ final class OnkeyRenderer {
             guard ink.count > 1000, let interior = Cutout(ink: ink) else { return nil }
             interiors.append(interior)
         }
-        // Average skin colour in a patch of forehead above the left eye.
+        // Average colour of a patch of forehead above the left eye.
+        let lidSample = CGRect(x: 748, y: 405, width: 10, height: 10)
         var rgb = [0, 0, 0], samples = 0
-        for y in 405..<415 { for x in 748..<758 {
+        for y in Int(lidSample.minY)..<Int(lidSample.maxY) { for x in Int(lidSample.minX)..<Int(lidSample.maxX) {
             let p = data + y * stride + x * 4
             guard p[3] > 250 else { continue }
             rgb[0] += Int(p[0]); rgb[1] += Int(p[1]); rgb[2] += Int(p[2]); samples += 1

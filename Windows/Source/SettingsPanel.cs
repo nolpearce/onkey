@@ -28,6 +28,7 @@ namespace OnkeyDesktopPet
         private int current;
         private Widget pressed, hovered;
         private Bitmap backdrop, head;
+        private string headSkin;   // The skin his head at the top was drawn in.
         private readonly Timer animator = new Timer();
         private readonly System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
         private double fade, fadeTarget = 1;   // 0 hidden ... 1 fully shown.
@@ -67,6 +68,7 @@ namespace OnkeyDesktopPet
             ChipFont = new Font(hand, 13, FontStyle.Bold, GraphicsUnit.Pixel);
             SmallFont = new Font(hand, 12.5f, FontStyle.Regular, GraphicsUnit.Pixel);
             head = app.RenderHead((int)Math.Round(40 * scale));
+            headSkin = app.Skin.Id;
 
             BuildPages();
             LayoutTabs(hand);
@@ -172,7 +174,22 @@ namespace OnkeyDesktopPet
             base.Dispose(disposing);
         }
 
-        private void Changed() { if (!IsDisposed) Invalidate(); }
+        private void Changed()
+        {
+            if (IsDisposed) return;
+            if (headSkin != app.Skin.Id)
+            {
+                // Redrawn in place, since the update card shows the same picture.
+                using (Bitmap fresh = app.RenderHead(head.Width))
+                using (Graphics g = Graphics.FromImage(head))
+                {
+                    g.CompositingMode = CompositingMode.SourceCopy;
+                    g.DrawImageUnscaled(fresh, 0, 0);
+                }
+                headSkin = app.Skin.Id;
+            }
+            Invalidate();
+        }
 
         // Pages
 
@@ -257,6 +274,16 @@ namespace OnkeyDesktopPet
             Full(sound, play);
 
             Page look = AddPage("Look");
+            // The panel is built afresh each time it opens, so this follows a skin being added.
+            string[] skins = Skin.HasCustom
+                ? new string[] { "Classic", "classic", "My skin", "custom", "Change mine", "add", "Template", "template" }
+                : new string[] { "Classic", "classic", "Add your own", "add", "Template", "template" };
+            Stacked(look, "Skin", new Chips(skins, delegate { return app.Skin.Id; }, delegate(string v)
+            {
+                if (v == "add") app.AddSkin();
+                else if (v == "template") app.OpenSkinTemplate();
+                else app.Change("skin", v);
+            }), delegate { return app.Skin.Caption; });
             // Re-rendering every frame is too slow to follow the mouse, so size waits for the drop.
             Stacked(look, "Size", NumberSlider("size", 0.4, 3, true), delegate { return Percent(app.Settings.Number("size")); });
             Stacked(look, "See-through", NumberSlider("opacity", 0.2, 1, false), delegate
