@@ -128,8 +128,9 @@ final class Pet {
         view.setLean(rig.lean, stretch: rig.stretch,
                      pivot: CGPoint(x: pivot.x * size, y: (OnkeyRenderer.canvas.height - pivot.y) * size))
         let k = size * CGFloat(OnkeyRenderer.spriteScale)
-        view.showArms(rig.shapes(sketchy: prefs.sketchy, samples: ArmGeometry.samplesFor(prefs.quality)),
-                      poses: rig.poses, hands: app.renderer.hands, smooth: prefs.quality == "high",
+        let samples = ArmGeometry.samplesFor(prefs.quality)
+        view.showArms(rig.shapes(sketchy: prefs.sketchy, samples: samples), centerlines: rig.centerlines(samples: samples),
+                      look: app.renderer.armLook, poses: rig.poses, hands: app.renderer.hands, smooth: prefs.quality == "high",
                       map: OnkeyRenderer.spriteToView(size: size), pointsPerPixel: k, contentsScale: 1 / k)
         // The eyes, lids and mouth bob with his head.
         shownPupils = nil; lidsShown = true; mouthShown = true
@@ -317,7 +318,7 @@ final class Pet {
         // Sprite pixels (y-down) to view points (y-up), following his head's bounce.
         let map = CGAffineTransform(a: s0 * size, b: 0, c: 0, d: -s0 * size,
                                     tx: origin.x * size, ty: (OnkeyRenderer.canvas.height - origin.y) * size)
-        view.showMouth(open: CGFloat(mouthOpen), spriteToView: map)
+        view.showMouth(open: CGFloat(mouthOpen), spriteToView: map, place: app.renderer.mouth)
     }
 
     // MARK: Sound

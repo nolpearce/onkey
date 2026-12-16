@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-# Builds Assets/SkinBuilder/index.html: cuts classic Onkey into pieces (body without eyes, hair tuft,
-# eyes, hands) and embeds them in builder.html as the starting skin.
-#   python3 Assets/SkinBuilder/make-builder.py
-import base64, json, os
+# Cuts classic Onkey into the pieces the skin builder starts from: his body without eyes or arms,
+# the hair tuft, each eye, each hand (only past the wrist) and each arm drawn straight from shoulder
+# to wrist. Writes them to Assets/SkinBuilder/Classic/.
+#   python3 Assets/SkinBuilder/make-pieces.py
+import os
 from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
 ONKEY = os.path.join(HERE, '..', 'Onkey.png')
@@ -71,11 +72,10 @@ d.polygon([(0, 600), (380, 600), (380, 703), (606, 703), (606, 887), (0, 887)], 
 d.polygon([(1774, 600), (1394, 600), (1394, 713), (1150, 713), (1150, 887), (1774, 887)], fill=255)
 body.paste((0, 0, 0, 0), mask=m)
 
-pieces = {}
+OUT = os.path.join(HERE, 'Classic')
+os.makedirs(OUT, exist_ok=True)
 def keep(name, im):
-    path = os.path.join('/tmp', 'onkey-' + name + '.png')
-    im.save(path, optimize=True)
-    pieces[name] = 'data:image/png;base64,' + base64.b64encode(open(path, 'rb').read()).decode()
+    im.save(os.path.join(OUT, name + '.png'), optimize=True)
 
 keep('body', body.crop(body.getbbox()))
 keep('hair', hair.crop(hair.getbbox()))
@@ -106,7 +106,8 @@ def hand(box, x0, x1):
 keep('handL', hand((0, 600, 262, 887), 0, 250))
 keep('handR', hand((1518, 600, 1774, 887), 1530, 1774))
 
-page = open(os.path.join(HERE, 'builder.html')).read()
-page = page.replace('__CLASSIC__', json.dumps({'images': pieces}).replace('<', '\\u003c'))
-open(os.path.join(HERE, 'index.html'), 'w').write(page)
-print('wrote index.html', len(page) // 1024, 'KB')
+# 6. The arms, straight from the root inside his body to the wrist, 90 px tall and centred on the
+# arm's middle. Both are stored shoulder on the left, so the left arm is mirrored.
+keep('armL', src.crop((250, 760, 640, 850)).transpose(Image.FLIP_LEFT_RIGHT))
+keep('armR', src.crop((1134, 759, 1530, 849)))
+print('wrote', sorted(os.listdir(OUT)))

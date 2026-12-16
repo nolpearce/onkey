@@ -109,7 +109,7 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
         Log.flush()
     }
 
-    private static func assetFolder() -> URL {
+    static func assetFolder() -> URL {
         if let env = ProcessInfo.processInfo.environment["ONKEY_ASSET_DIR"] {
             return URL(fileURLWithPath: env)
         }
@@ -336,6 +336,28 @@ final class OnkeyApp: NSObject, NSApplicationDelegate {
     }
 
     func openSkinTemplate() { NSWorkspace.shared.open(Skin.template) }
+
+    // The skin builder window, where a skin is put together from pictures.
+    private var skinBuilder: SkinBuilderWindow?
+
+    func openSkinBuilder() {
+        settingsPanel?.close()
+        if skinBuilder == nil {
+            skinBuilder = SkinBuilderWindow(app: self, assets: Self.assetFolder())
+            skinBuilder?.onClose = { [weak self] in self?.skinBuilder = nil }
+        }
+        skinBuilder?.show()
+    }
+
+    // Puts on a skin made in the builder (a PNG from SkinExtras.png), as the one you added.
+    func wearBuiltSkin(_ png: Data) throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("onkey-built-\(UUID().uuidString).png")
+        try png.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Skin.add(file)
+        changeSkin(to: .custom())
+        refreshMenu()
+    }
 
     private func refreshMenu() {
         for i in optionItems {

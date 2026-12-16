@@ -74,30 +74,47 @@ final class PetView: NSView {
                                              CGFloat(2 - stretch), CGFloat(stretch), 1)
     }
 
-    // One set of layers per arm: the brown inside, its ink outline, the hair mark, and the hand.
-    private var armLayers: [(fill: CAShapeLayer, ink: CAShapeLayer, mark: CAShapeLayer, hand: CALayer)] = []
+    // One set of layers per arm: the brown inside, its ink outline, the hair mark, strips of the
+    // arm's picture when it has one, and the hand.
+    private var armLayers: [(fill: CAShapeLayer, ink: CAShapeLayer, mark: CAShapeLayer, strips: CALayer, hand: CALayer)] = []
+    static let stripCount = 24
 
-    // shapes and poses are in sprite pixels (y-down); map takes them to view points.
-    func showArms(_ shapes: [ArmShape], poses: [ArmPose], hands: [CGImage], smooth: Bool, map: CGAffineTransform,
-                  pointsPerPixel k: CGFloat, contentsScale: CGFloat) {
+    // shapes, centerlines and poses are in sprite pixels (y-down); map takes them to view points.
+    func showArms(_ shapes: [ArmShape], centerlines: [[CGPoint]], look: ArmLook, poses: [ArmPose], hands: [CGImage], smooth: Bool,
+                  map: CGAffineTransform, pointsPerPixel k: CGFloat, contentsScale: CGFloat) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         while armLayers.count < shapes.count {
-            let fill = CAShapeLayer(), ink = CAShapeLayer(), mark = CAShapeLayer(), hand = CALayer()
-            fill.fillColor = Self.armColor
-            ink.fillColor = Self.inkColor
+            let fill = CAShapeLayer(), ink = CAShapeLayer(), mark = CAShapeLayer(), strips = CALayer(), hand = CALayer()
             mark.fillColor = nil
-            mark.strokeColor = Self.markColor
             mark.lineCap = .round
             hand.contentsGravity = .resize
             hand.minificationFilter = .trilinear
-            for l in [fill, ink, mark, hand] { arms.addSublayer(l) }
-            armLayers.append((fill, ink, mark, hand))
+            for _ in 0..<Self.stripCount {
+                let strip = CALayer()
+                strip.contentsGravity = .resize
+                strip.minificationFilter = .trilinear
+                strips.addSublayer(strip)
+            }
+            for l in [fill, ink, mark, strips, hand] { arms.addSublayer(l) }
+            armLayers.append((fill, ink, mark, strips, hand))
         }
         let t = map
         for (i, layers) in armLayers.enumerated() where i < shapes.count {
             let shape = shapes[i], spec = ArmSpec.both[i]
+            let picture = i < look.pictures.count ? look.pictures[i] : nil
+            layers.fill.isHidden = picture != nil
+            layers.ink.isHidden = picture != nil
+            layers.mark.isHidden = picture != nil
+            layers.strips.isHidden = picture == nil
+            layers.fill.fillColor = look.fill
+            layers.ink.fillColor = look.ink
+            layers.mark.strokeColor = look.mark
+            if let picture, i < centerlines.count {
+                layStrips(layers.strips, picture: picture, along: centerlines[i], out: spec.out,
+                          thickness: i < look.thickness.count ? look.thickness[i] : 90, map: t, k: k, contentsScale: contentsScale)
+            }
             let fill = CGMutablePath()
             fill.addLines(between: shape.fill, transform: t)
             fill.closeSubpath()
@@ -125,9 +142,42 @@ final class PetView: NSView {
         }
     }
 
-    static let armColor = CGColor(srgbRed: 164 / 255, green: 85 / 255, blue: 49 / 255, alpha: 1)
-    static let inkColor = CGColor(srgbRed: 24 / 255, green: 9 / 255, blue: 4 / 255, alpha: 1)
-    static let markColor = CGColor(srgbRed: 115 / 255, green: 40 / 255, blue: 5 / 255, alpha: 1)
+    // Lays an arm's picture along its middle line: the picture is cut into equal strips from shoulder
+    // to wrist, and each strip sits on its stretch of the line, turned to follow it, so the picture
+    // bends with the arm. It runs on a little under the hand so no gap opens at the wrist.
+    // The left arm's picture is mirrored, so both pictures are drawn the same way round.
+    private func layStrips(_ strips: CALayer, picture: CGImage, along p: [CGPoint], out: Double, thickness: CGFloat,
+                           map t: CGAffineTransform, k: CGFloat, contentsScale: CGFloat) {
+        guard p.count > 1 else { return }
+        var s: [CGFloat] = [0]
+        for i in 1..<p.count { s.append(s[i - 1] + hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y)) }
+        let total = s[p.count - 1], under: CGFloat = 12, length = total + under
+        let n = strips.sublayers?.count ?? 0
+        guard n > 0, total > 0 else { return }
+        // The point and direction (radians, y-down) at a distance along the line.
+        func at(_ d: CGFloat) -> (CGPoint, CGFloat) {
+            var j = 1
+            while j < p.count - 1 && s[j] < d { j += 1 }
+            let a = p[j - 1], b = p[j], seg = max(1e-6, s[j] - s[j - 1])
+            let angle = atan2(b.y - a.y, b.x - a.x)
+            let u = (d - s[j - 1]) / seg   // Past the wrist this carries on straight.
+            return (CGPoint(x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u), angle)
+        }
+        for (j, strip) in (strips.sublayers ?? []).enumerated() {
+            let from = length * CGFloat(j) / CGFloat(n), to = length * CGFloat(j + 1) / CGFloat(n)
+            let (mid, angle) = at((from + to) / 2)
+            strip.contents = picture
+            strip.contentsScale = contentsScale
+            strip.contentsRect = CGRect(x: CGFloat(j) / CGFloat(n), y: 0, width: 1 / CGFloat(n), height: 1)
+            strip.transform = CATransform3DIdentity
+            // A hair wider than its stretch, so no seams show between strips.
+            strip.bounds = CGRect(x: 0, y: 0, width: (to - from) * k + 0.8, height: thickness * k)
+            strip.position = mid.applying(t)
+            // Layer y runs upward, so turns go the other way.
+            let turn = CATransform3DMakeRotation(-angle, 0, 0, 1)
+            strip.transform = out < 0 ? CATransform3DScale(turn, 1, -1, 1) : turn
+        }
+    }
 
     // Where his base is (view points up from the bottom): squashing pivots there, so his
     // hands stay planted and the top of his head comes down.
@@ -249,8 +299,10 @@ final class PetView: NSView {
     // The open mouth, drawn over the seam between his lips.
     private var mouth: (hole: CAShapeLayer, tongue: CAShapeLayer)?
 
-    // open: 0 shut ... 1 fully open. spriteToView maps sprite pixels to view points.
-    func showMouth(open: CGFloat, spriteToView: CGAffineTransform) {
+    // open: 0 shut ... 1 fully open. spriteToView maps sprite pixels to view points. place puts the
+    // classic mouth (whose top middle is at 900, 696) where the skin has it.
+    func showMouth(open: CGFloat, spriteToView: CGAffineTransform,
+                   place: (x: CGFloat, y: CGFloat, scale: CGFloat, angle: CGFloat) = (900, 696, 1, 0)) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -266,7 +318,11 @@ final class PetView: NSView {
         guard let mouth else { return }
         mouth.hole.isHidden = open <= 0.02
         guard !mouth.hole.isHidden else { return }
-        var t = spriteToView
+        var t = CGAffineTransform(translationX: -900, y: -696)
+            .concatenating(CGAffineTransform(scaleX: place.scale, y: place.scale))
+            .concatenating(CGAffineTransform(rotationAngle: place.angle))
+            .concatenating(CGAffineTransform(translationX: place.x, y: place.y))
+            .concatenating(spriteToView)
         // Seam between the lips in Onkey.png: lowest at (900, 701), rising to the sides.
         let depth = 52 * open, width = 120 + 50 * open
         mouth.hole.path = Self.mouthShape(centerX: 900, top: 696, width: width, depth: depth, transform: &t)

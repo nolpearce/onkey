@@ -4,6 +4,21 @@
 import AppKit
 import AVFoundation
 
+// `Onkey --builder-skin <out.png> [assets folder]` writes classic Onkey as the skin builder makes him,
+// with picture arms, for checking builder skins with --export.
+if let i = CommandLine.arguments.firstIndex(of: "--builder-skin"), i + 1 < CommandLine.arguments.count {
+    let assets = URL(fileURLWithPath: CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : "Assets")
+    var recipe = SkinRecipe.classic(in: assets)
+    recipe.pictureArms = true
+    var images: [UUID: CGImage] = [:]
+    for p in recipe.pieces { images[p.id] = SkinRecipe.decode(p.image) }
+    guard let flat = recipe.flatten(images: images), let png = recipe.extras(images: images).png(flat) else {
+        print("Couldn't build the skin (are the pieces in \(assets.path)/SkinBuilder?)"); exit(1)
+    }
+    do { try png.write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1])) } catch { print(error.localizedDescription); exit(1) }
+    exit(0)
+}
+
 if let i = CommandLine.arguments.firstIndex(of: "--export"), i + 1 < CommandLine.arguments.count {
     let out = URL(fileURLWithPath: CommandLine.arguments[i + 1])
     let sprite = URL(fileURLWithPath: CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : "Onkey.png")
@@ -46,7 +61,8 @@ if let i = CommandLine.arguments.firstIndex(of: "--export"), i + 1 < CommandLine
         view.show(r.render(pixelsPerPoint: 4)!.image, scale: 1)
         let s0 = k4 / 4, o = OnkeyRenderer.canvasPoint(.zero, bounce: 0)
         view.showMouth(open: open, spriteToView: CGAffineTransform(a: s0 * 4, b: 0, c: 0, d: -s0 * 4, tx: o.x * 4,
-                                                                    ty: (OnkeyRenderer.canvas.height - o.y) * 4))
+                                                                    ty: (OnkeyRenderer.canvas.height - o.y) * 4),
+                       place: r.mouth)
         let size = view.bounds.size
         let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -87,7 +103,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--export"), i + 1 < CommandLine
         view.setBodyLift(CGFloat(rig.bounce) * 2)
         let pivot = OnkeyRenderer.canvasPoint(ArmRig.pivot, bounce: CGFloat(rig.bounce))
         view.setLean(rig.lean, stretch: rig.stretch, pivot: CGPoint(x: pivot.x * 2, y: (OnkeyRenderer.canvas.height - pivot.y) * 2))
-        view.showArms(rig.shapes(sketchy: true), poses: rig.poses, hands: r.hands, smooth: true, map: OnkeyRenderer.spriteToView(size: 2),
+        view.showArms(rig.shapes(sketchy: true), centerlines: rig.centerlines(), look: r.armLook, poses: rig.poses, hands: r.hands, smooth: true, map: OnkeyRenderer.spriteToView(size: 2),
                       pointsPerPixel: k2, contentsScale: 1 / k2)
         let size = view.bounds.size
         let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,

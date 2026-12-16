@@ -639,9 +639,10 @@ struct LookPage: View {
             StackedRow(label: "Skin", caption: model.app.skin.caption) {
                 let mine = Skin.hasCustom
                 Chips(options: [("Classic", "classic")] + (mine ? [("My skin", "custom")] : [])
-                        + [(mine ? "Change mine" : "Add your own", "add"), ("Template", "template")],
+                        + [("Build one", "build"), (mine ? "Change mine" : "Add your own", "add"), ("Template", "template")],
                       selected: model.app.skin.id) {
                     switch $0 {
+                    case "build": model.app.openSkinBuilder()
                     case "add": model.app.addSkin()
                     case "template": model.app.openSkinTemplate()
                     default: model.set(Key.skin, $0)
