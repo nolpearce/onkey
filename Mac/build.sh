@@ -43,8 +43,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>Onkey</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>18</string>
-    <key>CFBundleShortVersionString</key><string>4.6.0</string>
+    <key>CFBundleVersion</key><string>19</string>
+    <key>CFBundleShortVersionString</key><string>4.7.0</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

@@ -7,7 +7,10 @@ import AVFoundation
 if let i = CommandLine.arguments.firstIndex(of: "--export"), i + 1 < CommandLine.arguments.count {
     let out = URL(fileURLWithPath: CommandLine.arguments[i + 1])
     let sprite = URL(fileURLWithPath: CommandLine.arguments.count > i + 2 ? CommandLine.arguments[i + 2] : "Onkey.png")
-    guard let r = OnkeyRenderer(spriteURL: sprite) else { print("Could not load \(sprite.path)"); exit(1) }
+    // Anything but Onkey.png is drawn, and checked, as a skin you'd add.
+    let skin = sprite.lastPathComponent == "Onkey.png" ? Skin.classic(in: sprite.deletingLastPathComponent()) : .custom(at: sprite)
+    if skin.id == "custom" { do { try Skin.check(sprite) } catch { print(error.localizedDescription); exit(1) } }
+    guard let r = OnkeyRenderer(skin: skin) else { print("Could not load \(sprite.path)"); exit(1) }
     try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
     func write(_ f: RenderedFrame?, _ name: String) {
         guard let f, let dest = CGImageDestinationCreateWithURL(out.appendingPathComponent(name) as CFURL,
