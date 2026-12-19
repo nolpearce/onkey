@@ -23,7 +23,9 @@ namespace OnkeyDesktopPet
         public readonly Random Random = new Random();
         public readonly Stopwatch Wall = Stopwatch.StartNew();
         public readonly Settings Settings = new Settings();
-        public readonly OnkeyRenderer Renderer;
+        // Draws him in the skin he's wearing; replaced when the skin changes.
+        public OnkeyRenderer Renderer;
+        public Skin Skin = Skin.Classic;
         public readonly OnkeySound Sound;
         // The lowest opaque row of him at rest (points, unscaled): where his hands end.
         public float IdleBottom = OnkeyRenderer.CanvasHeight;
@@ -53,7 +55,7 @@ namespace OnkeyDesktopPet
         private readonly MusicListener listener = new MusicListener();
         private double danceLevel;   // Eases between 0 (still) and 1 (bopping) as music starts and stops.
         private int tickCount;
-        private bool exiting;
+        private bool exiting, addingSkin;
         // What the last note by the clock was about ("update" or "crash"), for when it's clicked.
         private string balloon;
 
@@ -72,7 +74,12 @@ namespace OnkeyDesktopPet
             if (IsReleaseFolder(appFolder)) TidyOldInstall();
             string sprite = Path.Combine(assetFolder, "Onkey.png");
             if (!File.Exists(sprite)) throw new FileNotFoundException("Onkey's picture is missing from " + assetFolder + ". Download him again from github.com/nolpearce/onkey.", sprite);
-            Renderer = new OnkeyRenderer(sprite);
+            if (!WearSkin(Skin.Find(Settings.Get("skin"))))
+            {
+                Renderer = new OnkeyRenderer(sprite, Skin.Classic);
+            }
+            // A skin that's gone or won't load leaves him classic; saying so means choosing it again retries it.
+            if (Settings.Get("skin") != Skin.Id) Settings.Set("skin", Skin.Id);
             string soundPath = Path.Combine(assetFolder, Path.Combine("Sounds", "oooo.wav"));
             if (File.Exists(soundPath))
             {
@@ -171,6 +178,25 @@ namespace OnkeyDesktopPet
                                          area.Top + Random.Next(Math.Max(1, area.Height - CanvasPixelsHigh)));
                 AddPet(origin, area);
             }
+        }
+
+        // Loads a skin's picture and draws him in it from now on. A missing or broken picture
+        // leaves him as he was.
+        private bool WearSkin(Skin skin)
+        {
+            string path = Path.Combine(assetFolder, skin.File);
+            OnkeyRenderer next;
+            try
+            {
+                if (!File.Exists(path)) throw new FileNotFoundException("No picture for the " + skin.Name + " skin", path);
+                next = new OnkeyRenderer(path, skin);
+            }
+            catch (Exception ex) { Log.Error("Loading the " + skin.Name + " skin", ex); return false; }
+            OnkeyRenderer old = Renderer;
+            Renderer = next;
+            Skin = skin;
+            if (old != null) old.Dispose();
+            return true;
         }
 
         public void RenderFrames()
@@ -275,6 +301,65 @@ namespace OnkeyDesktopPet
             if (panel != null) panel.ShowUpdates();
         }
 
+        private void ChangeSkin(Skin skin)
+        {
+            if (WearSkin(skin))
+            {
+                RenderFrames();
+                Icon oldIcon = tray.Icon;
+                tray.Icon = MakeTrayIcon();
+                if (oldIcon != null) { Native.DestroyIcon(oldIcon.Handle); oldIcon.Dispose(); }
+            }
+            Settings.Set("skin", Skin.Id);
+        }
+
+        // Asks for a picture to wear, checks it, keeps a copy and puts it on him. The settings
+        // panel closes first, since it's always on top and closes when it loses the focus.
+        public void AddSkin()
+        {
+            if (addingSkin) return;
+            addingSkin = true;
+            if (panel != null) panel.FadeOut();
+            System.Windows.Forms.Timer faded = new System.Windows.Forms.Timer();
+            faded.Interval = 250;
+            faded.Tick += delegate
+            {
+                faded.Dispose();
+                try { PickSkin(); }
+                finally { addingSkin = false; }
+            };
+            faded.Start();
+        }
+
+        private void PickSkin()
+        {
+            string picture;
+            using (OpenFileDialog picker = new OpenFileDialog())
+            {
+                picker.Title = "Choose a skin for Onkey: a 1774 x 887 PNG drawn on the skin template";
+                picker.Filter = "PNG pictures (*.png)|*.png";
+                if (picker.ShowDialog() != DialogResult.OK) return;
+                picture = picker.FileName;
+            }
+            try { Skin.Add(picture); }
+            catch (Exception ex)
+            {
+                Log.Error("Adding a skin", ex);
+                if (MessageBox.Show(ex.Message + "\n\nOpen the skin template?", "Onkey can't wear that one",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) OpenSkinTemplate();
+                return;
+            }
+            ChangeSkin(Skin.Find("custom"));
+            RefreshMenu();
+            foreach (PetForm pet in pets) pet.Present();
+        }
+
+        public void OpenSkinTemplate()
+        {
+            try { Process.Start(Skin.TemplateUrl); }
+            catch (Exception ex) { Log.Error("Opening the skin template", ex); }
+        }
+
         // Stores a setting and puts it into effect straight away.
         public void Change(string key, string value)
         {
@@ -295,6 +380,9 @@ namespace OnkeyDesktopPet
                     break;
                 case "watchCursor":
                     RenderFrames();
+                    break;
+                case "skin":
+                    ChangeSkin(Skin.Find(value));
                     break;
                 case "fps":
                     if (pacer != null) pacer.Fps = Settings.Number("fps");
