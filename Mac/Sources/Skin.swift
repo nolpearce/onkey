@@ -12,6 +12,8 @@ struct Skin {
     // Below his ears, his body ends here at each side and the rig's arms come out from under it.
     // Nil for a skin you add, whose body is measured from the picture.
     let body: (left: CGFloat, right: CGFloat)?
+    // Made in the skin builder: where its eyes and mouth are, its colours and arm pictures.
+    var extras: SkinExtras? = nil
 
     static let size = CGSize(width: 1774, height: 887)
     static let template = URL(string: "https://github.com/nolpearce/onkey/tree/main/Assets/Skins/Template")!
@@ -21,9 +23,12 @@ struct Skin {
              mouth: true, body: (606, 1150))
     }
 
-    // The skin you added. Its face could be anything, so no mouth opens over it.
+    // The skin you added. Its face could be anything, so no mouth opens over it unless it was made in
+    // the skin builder, which says where the mouth goes.
     static func custom(at url: URL = customURL) -> Skin {
-        Skin(id: "custom", name: "My skin", caption: "one of a kind", url: url, mouth: false, body: nil)
+        let extras = SkinExtras.read(from: url)
+        return Skin(id: "custom", name: extras?.name ?? "My skin", caption: extras == nil ? "one of a kind" : "built by you",
+                    url: url, mouth: extras?.mouth?.on ?? false, body: nil, extras: extras)
     }
 
     // Kept outside the app, so updates leave it alone.

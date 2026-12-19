@@ -430,6 +430,13 @@ final class ArmRig {
         return CGPoint(x: r.x, y: r.y - CGFloat(bounce / OnkeyRenderer.spriteScale))
     }
 
+    // The middle of each arm from shoulder to wrist, for arms drawn from pictures.
+    func centerlines(samples: Int = ArmGeometry.samples) -> [[CGPoint]] {
+        ArmSpec.both.enumerated().map { i, spec in
+            ArmGeometry.centerline(spec, root: shoulder(spec), pose: poses[i], lean: lean, samples: samples).points
+        }
+    }
+
     func shapes(sketchy: Bool, samples: Int = ArmGeometry.samples) -> [ArmShape] {
         ArmSpec.both.enumerated().map { i, spec in
             ArmGeometry.shape(spec, root: shoulder(spec), pose: poses[i], lean: lean, seed: seed, boil: sketchy && moving ? 1.2 : 0,

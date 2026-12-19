@@ -60,6 +60,11 @@ final class OnkeyRenderer {
     // The area inside each eye's outline, and the skin colour just above the eyes.
     let eyeInteriors: [Cutout]
     let lidColor: CGColor
+    // How his arms look: drawn in colours, or (for a skin from the builder) pictures bent along them.
+    let armLook: ArmLook
+    // Where his mouth opens (sprite pixels): the middle of its top, how much bigger than the
+    // classic mouth, and its turn.
+    let mouth: (x: CGFloat, y: CGFloat, scale: CGFloat, angle: CGFloat)
 
     // Fails if the skin's picture won't load or its eyes can't be found.
     init?(skin: Skin) {
@@ -84,9 +89,17 @@ final class OnkeyRenderer {
               let r = Self.cut(sprite, right, evenOdd: false),
               let h = Self.cut(sprite, everything, evenOdd: true) else { return nil }
         leftArm = l; rightArm = r; head = h
-        guard let eyes = Self.erasePupils(h) else { return nil }
+        // A builder skin says where its eyes are; the forehead above the left one gives the lids' colour.
+        let seeds: [(Int, Int, Int)] = skin.extras?.eyes?.count == 2 ? skin.extras!.eyes!.map { (Int($0.x.rounded()), Int($0.y.rounded()), Int($0.radius.rounded())) }
+            : [(753, 525, 75), (1056, 512, 75)]
+        let lidSample = CGRect(x: seeds[0].0 - 5, y: seeds[0].1 - 120, width: 10, height: 10)
+        guard let eyes = Self.erasePupils(h, seeds: seeds, lidSample: lidSample) else { return nil }
         blankEyedHead = eyes.head; pupils = eyes.pupils
-        eyeInteriors = eyes.interiors; lidColor = eyes.lidColor
+        eyeInteriors = eyes.interiors
+        lidColor = Hex.color(skin.extras?.lidColor) ?? eyes.lidColor
+        armLook = ArmLook(skin.extras?.arms)
+        let m = skin.extras?.mouth
+        mouth = (CGFloat(m?.x ?? 900), CGFloat(m?.y ?? 696), CGFloat((m?.width ?? 120) / 120), CGFloat(m?.angle ?? 0))
         // The body is the drawing minus each arm from just outside his sides.
         let bodyPath = CGMutablePath()
         bodyPath.addRect(CGRect(origin: .zero, size: Self.source))
@@ -175,7 +188,7 @@ final class OnkeyRenderer {
     // Flood-fills each pupil (and its grey anti-aliased rim) with white, stopping at
     // the white ring inside the eye outline, and keeps what was removed as black ink
     // so the moving pupils keep their hand-drawn edges. Seeds are inside each pupil.
-    private static func erasePupils(_ head: CGImage)
+    private static func erasePupils(_ head: CGImage, seeds: [(Int, Int, Int)], lidSample: CGRect)
         -> (head: CGImage, pupils: [Cutout], interiors: [Cutout], lidColor: CGColor)? {
         let w = Int(source.width), h = Int(source.height)
         guard let ctx = flippedContext(width: w, height: h),
@@ -183,12 +196,13 @@ final class OnkeyRenderer {
         drawUpright(ctx, head, in: CGRect(origin: .zero, size: source))
         let stride = ctx.bytesPerRow
         var pupils: [Cutout] = []
-        for seed in [(753, 525), (1056, 512)] {
+        for (sx, sy, radius) in seeds {
+            let seed = (sx, sy)
             var visited = Set<Int>(), stack = [seed]
             var ink: [(x: Int, y: Int, alpha: UInt8)] = []
             while let (x, y) = stack.popLast() {
                 let dx = x - seed.0, dy = y - seed.1
-                guard x >= 0, y >= 0, x < w, y < h, dx * dx + dy * dy < 75 * 75,
+                guard x >= 0, y >= 0, x < w, y < h, dx * dx + dy * dy < radius * radius,
                       visited.insert(y * w + x).inserted else { continue }
                 let p = data + y * stride + x * 4
                 let a = Int(p[3]), m = Int(max(p[0], p[1], p[2]))
@@ -200,19 +214,20 @@ final class OnkeyRenderer {
                 stack.append(contentsOf: [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)])
             }
             // One that reaches the edge of the search isn't ringed by white, so it's run into his face.
-            let ringed = !ink.contains { ($0.x - seed.0) * ($0.x - seed.0) + ($0.y - seed.1) * ($0.y - seed.1) >= 73 * 73 }
+            let ringed = !ink.contains { ($0.x - seed.0) * ($0.x - seed.0) + ($0.y - seed.1) * ($0.y - seed.1) >= (radius - 2) * (radius - 2) }
             guard ink.count > 1000, ringed, let art = Cutout(ink: ink) else { return nil }
             pupils.append(art)
         }
         // With the pupils gone, each eye's inside is one light patch bounded by the dark
         // outline (and by the muzzle's outline where the muzzle overlaps the eye).
         var interiors: [Cutout] = []
-        for seed in [(753, 525), (1056, 512)] {
+        for (sx, sy, radius) in seeds {
+            let seed = (sx, sy), reach = radius + 10
             var visited = Set<Int>(), stack = [seed]
             var ink: [(x: Int, y: Int, alpha: UInt8)] = []
             while let (x, y) = stack.popLast() {
                 let dx = x - seed.0, dy = y - seed.1
-                guard x >= 0, y >= 0, x < w, y < h, dx * dx + dy * dy < 85 * 85,
+                guard x >= 0, y >= 0, x < w, y < h, dx * dx + dy * dy < reach * reach,
                       visited.insert(y * w + x).inserted else { continue }
                 let p = data + y * stride + x * 4
                 let a = Int(p[3])
@@ -228,9 +243,10 @@ final class OnkeyRenderer {
             interiors.append(interior)
         }
         // Average colour of a patch of forehead above the left eye.
-        let lidSample = CGRect(x: 748, y: 405, width: 10, height: 10)
         var rgb = [0, 0, 0], samples = 0
-        for y in Int(lidSample.minY)..<Int(lidSample.maxY) { for x in Int(lidSample.minX)..<Int(lidSample.maxX) {
+        let x0 = max(0, Int(lidSample.minX)), x1 = max(x0, min(w, Int(lidSample.maxX)))
+        let y0 = max(0, Int(lidSample.minY)), y1 = max(y0, min(h, Int(lidSample.maxY)))
+        for y in y0..<y1 { for x in x0..<x1 {
             let p = data + y * stride + x * 4
             guard p[3] > 250 else { continue }
             rgb[0] += Int(p[0]); rgb[1] += Int(p[1]); rgb[2] += Int(p[2]); samples += 1
@@ -293,5 +309,27 @@ final class OnkeyRenderer {
         if maxX < 0 { return CGRect(origin: .zero, size: canvas) }
         return CGRect(x: CGFloat(minX) / s, y: CGFloat(minY) / s,
                       width: CGFloat(maxX - minX + 1) / s, height: CGFloat(maxY - minY + 1) / s)
+    }
+}
+
+// How a skin's arms look. Drawn arms use the three colours; an arm with a picture has it laid
+// along the arm in strips, so it bends as he walks, climbs and dangles.
+struct ArmLook {
+    var fill = CGColor(srgbRed: 164 / 255, green: 85 / 255, blue: 49 / 255, alpha: 1)
+    var ink = CGColor(srgbRed: 24 / 255, green: 9 / 255, blue: 4 / 255, alpha: 1)
+    var mark = CGColor(srgbRed: 115 / 255, green: 40 / 255, blue: 5 / 255, alpha: 1)
+    // [left, right]: drawn straight, shoulder on the left, top up. The left one is shown mirrored.
+    var pictures: [CGImage?] = [nil, nil]
+    var thickness: [CGFloat] = [90, 90]   // Sprite pixels.
+
+    init(_ arms: SkinExtras.Arms? = nil) {
+        guard let arms else { return }
+        fill = Hex.color(arms.fill) ?? fill
+        ink = Hex.color(arms.ink) ?? ink
+        mark = Hex.color(arms.mark) ?? mark
+        for i in 0..<2 {
+            if let p = arms.pictures, i < p.count { pictures[i] = Hex.image(base64: p[i]) }
+            if let t = arms.thickness, i < t.count, t[i] > 4 { thickness[i] = CGFloat(t[i]) }
+        }
     }
 }
