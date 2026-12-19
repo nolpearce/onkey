@@ -17,16 +17,25 @@ namespace OnkeyDesktopPet
         // Below his ears, his body ends here at each side and the rig's arms come out from under it.
         public float BodyLeft = 606, BodyRight = 1150;
         public bool MeasureBody;     // Finds those in the picture instead, for a skin you add.
+        // Made in the skin builder: where its eyes and mouth are, its colours and arm pictures.
+        public SkinExtras Extras;
 
         public static readonly Skin Classic = new Skin
         {
             Id = "classic", Name = "Classic", Caption = "good old Onkey", File = "Onkey.png", Mouth = true
         };
 
-        // The skin you added. Its face could be anything, so no mouth opens over it.
+        // The skin you added. Its face could be anything, so no mouth opens over it unless it was made
+        // in the skin builder, which says where the mouth goes.
         public static Skin Custom(string path)
         {
-            return new Skin { Id = "custom", Name = "My skin", Caption = "one of a kind", File = path, MeasureBody = true };
+            SkinExtras extras = System.IO.File.Exists(path) ? SkinExtras.Read(path) : null;
+            return new Skin
+            {
+                Id = "custom", Name = extras != null && !string.IsNullOrEmpty(extras.Name) ? extras.Name : "My skin",
+                Caption = extras != null ? "built by you" : "one of a kind", File = path, MeasureBody = true,
+                Mouth = extras != null && extras.MouthOn, Extras = extras
+            };
         }
 
         // Kept with his settings, outside the app's folder, so updates leave it alone.

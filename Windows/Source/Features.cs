@@ -104,6 +104,20 @@ namespace OnkeyDesktopPet
 
         // A small open mouth over the seam between his lips: flat-topped and round-bottomed
         // with a red tongue, as in the cartoon. open: 0 shut ... 1 fully open.
+        // Moved to where a skin has it: the classic mouth's top middle (900, 696) goes to x, y, scaled and
+        // turned (radians).
+        public static void DrawMouth(Graphics g, float open, float x, float y, float scale, float angle)
+        {
+            if (open <= 0.02f) return;
+            GraphicsState state = g.Save();
+            g.TranslateTransform(x, y);
+            g.RotateTransform(angle * 180 / (float)Math.PI);
+            g.ScaleTransform(scale, scale);
+            g.TranslateTransform(-900, -696);
+            DrawMouth(g, open);
+            g.Restore(state);
+        }
+
         public static void DrawMouth(Graphics g, float open)
         {
             if (open <= 0.02f) return;
