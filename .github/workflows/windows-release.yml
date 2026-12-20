@@ -47,6 +47,26 @@ jobs:
         shell: cmd
         run: Windows\build.cmd
 
+      # Sign Onkey.exe before it goes into the zip and the installer. Signing tells Windows
+      # and antivirus who made Onkey, which is what stops the "Windows protected your PC"
+      # screen and Smart App Control blocking him. It only runs
+      # once signing is set up (see "Code signing" in README.md); until then the files are
+      # built unsigned, as before.
+      - name: Sign Onkey.exe
+        if: vars.AZURE_SIGNING_ACCOUNT != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\Windows\Onkey.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+
       - name: Make Onkey-Windows.zip
         shell: pwsh
         run: |
@@ -84,6 +104,22 @@ jobs:
           & $iscc /Qp "/DVersion=$version" Windows/installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed." }
           Get-Item dist/Onkey-Windows-Setup.exe
+
+      # Then the installer itself, the same way.
+      - name: Sign Onkey-Windows-Setup.exe
+        if: vars.AZURE_SIGNING_ACCOUNT != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\dist\Onkey-Windows-Setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
 
       - name: Keep the downloads with this run
         if: env.TAG == ''

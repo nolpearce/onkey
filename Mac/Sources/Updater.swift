@@ -191,8 +191,8 @@ final class Updater {
         guard FileManager.default.fileExists(atPath: newApp.appendingPathComponent("Contents/MacOS/Onkey").path) else {
             throw UpdateError("The download didn't contain Onkey.app.")
         }
-        // Downloads made by Onkey aren't quarantined, but make sure macOS won't block the new copy.
-        try? run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
+        // Onkey's own downloads aren't quarantined, so the new copy opens without a warning.
+        // Don't strip quarantine flags by hand: security scanners treat that as malware-like.
         return newApp
     }
 
