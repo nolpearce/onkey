@@ -15,6 +15,14 @@ AppName=Onkey
 AppVersion={#Version}
 AppVerName=Onkey {#Version}
 AppPublisher=nolpearce
+AppCopyright=Onkey by nolpearce, from an idea by Nobey One
+; Name, publisher and version in Setup.exe's Properties > Details. An installer without
+; them looks suspicious to antivirus.
+VersionInfoVersion={#Version}
+VersionInfoProductName=Onkey
+VersionInfoProductVersion={#Version}
+VersionInfoCompany=nolpearce
+VersionInfoDescription=Onkey desktop pet installer
 AppPublisherURL=https://github.com/nolpearce/onkey
 AppSupportURL=https://github.com/nolpearce/onkey/issues
 DefaultDirName={localappdata}\Programs\Onkey

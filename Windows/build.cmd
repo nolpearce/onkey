@@ -10,7 +10,7 @@ if not exist "%csc%" (
     echo Couldn't find the .NET Framework 4 C# compiler, csc.exe.
     exit /b 1
 )
-"%csc%" /nologo /target:winexe /optimize+ /out:Onkey.exe /win32icon:Onkey.ico ^
+"%csc%" /nologo /target:winexe /optimize+ /out:Onkey.exe /win32icon:Onkey.ico /win32manifest:Onkey.manifest ^
     /r:System.Windows.Forms.dll /r:System.Drawing.dll ^
     /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
     Source\*.cs

@@ -54,7 +54,18 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
-codesign --force --sign - "$app" >/dev/null
+# Signing. With no Developer ID this is an ad-hoc signature, so macOS asks people to click
+# "Open Anyway" once. With one (see "Code signing" in README.md), set
+#   ONKEY_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+# and Onkey is signed with the hardened runtime, ready for package.sh to notarize.
+if [[ -n "${ONKEY_SIGN_IDENTITY:-}" ]]; then
+    echo "Signing as $ONKEY_SIGN_IDENTITY..."
+    codesign --force --timestamp --options runtime --entitlements "$here/Onkey.entitlements" \
+        --sign "$ONKEY_SIGN_IDENTITY" "$app"
+    codesign --verify --strict "$app"
+else
+    codesign --force --sign - "$app" >/dev/null
+fi
 echo "Built $app"
 
 if [[ "${1:-}" != "--no-install" ]]; then

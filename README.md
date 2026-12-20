@@ -41,8 +41,8 @@ Download `Onkey-Windows-Setup.exe` from [Releases](https://github.com/nolpearce/
 ```
 Assets/      Onkey.png (the sprite both versions draw from), AppIcon.png (the Mac app icon), Sounds/, Preview.gif
 Assets/Installer/  the jungle pictures for the Mac icon, DMG window and Windows installer (make-art.py)
-Mac/         Sources/*.swift, build.sh (builds and installs Onkey.app), make-dmg.sh, README.txt
-Windows/     Source/*.cs, build.cmd (builds Onkey.exe), installer.iss, Onkey.ico, README.txt
+Mac/         Sources/*.swift, build.sh (builds and installs Onkey.app), Onkey.entitlements, make-dmg.sh, README.txt
+Windows/     Source/*.cs, build.cmd (builds Onkey.exe), Onkey.manifest, installer.iss, Onkey.ico, README.txt
 package.sh   builds the Mac release downloads into dist/
 .github/     windows-release.yml builds and attaches the Windows downloads
 ```
@@ -64,3 +64,39 @@ Publishing it starts the Windows release workflow, which builds `Onkey.exe` and 
 download; the zips are what the in-app updater downloads, so their names must stay exactly
 as they are. Running Onkeys compare their version with the latest release's tag
 and offer the update from the menu.
+
+## What Onkey does on your computer
+
+Security tools look for programs that hide, start on their own or listen to audio, and
+Onkey does a little of each for harmless reasons, so here is all of it:
+
+- **Listens to the sound that's playing** (only while **Dance** is on) to find the beat. It is
+  only used in memory; nothing is recorded, saved or sent anywhere.
+- **Runs without a Dock or taskbar button**: he lives in the menu bar or beside the clock.
+- **Opens at login** only if you turn on **Open at login** (a macOS login item, or the
+  `Onkey` value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows).
+- **Checks for updates** by asking `api.github.com` for this repo's latest release, then
+  downloads the zip from GitHub, checks its SHA-256 checksum and swaps it in. That is the
+  only network traffic, and you can turn the automatic check off in the Updates tab.
+- **Keeps a log** in `~/Library/Logs/Onkey` or `%APPDATA%\Onkey`. **Send crash report**
+  opens a GitHub issue in your browser for you to read before you send it.
+
+## Code signing
+
+Unsigned apps get the "Windows protected your PC" screen, can be blocked outright by
+Windows 11 Smart App Control, and on a Mac need **Open Anyway** once. The builds are ready to
+sign; they just need the certificates:
+
+- **Windows** ([Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/quickstart)):
+  make a signing account and a Public Trust certificate profile, and an app registration
+  with the "Artifact Signing Certificate Profile Signer" role on it. Then in the repo's
+  **Settings → Secrets and variables → Actions** add the variables `AZURE_SIGNING_ENDPOINT`
+  (for example `https://eus.codesigning.azure.net/`), `AZURE_SIGNING_ACCOUNT` and
+  `AZURE_SIGNING_PROFILE`, and the secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and
+  `AZURE_CLIENT_SECRET`. The Windows release workflow then signs `Onkey.exe` and the setup.
+- **Mac** ([Apple Developer Program](https://developer.apple.com/programs/)): make a
+  **Developer ID Application** certificate in Xcode, save notarization credentials once with
+  `xcrun notarytool store-credentials onkey`, then package with
+  `ONKEY_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" ONKEY_NOTARY_PROFILE=onkey ./package.sh`.
+  The app is signed with the hardened runtime ([Mac/Onkey.entitlements](Mac/Onkey.entitlements)),
+  notarized and stapled, and so is the DMG.
